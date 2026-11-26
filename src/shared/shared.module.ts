@@ -1,49 +1,61 @@
-import { HttpModule } from '@nestjs/axios'
+import { BullModule } from '@nestjs/bullmq'
+import { CacheModule } from '@nestjs/cache-manager'
 import { Global, Module } from '@nestjs/common'
-import { EventEmitterModule } from '@nestjs/event-emitter'
-import { ScheduleModule } from '@nestjs/schedule'
+import { ConfigService } from '@nestjs/config'
 import { ThrottlerModule } from '@nestjs/throttler'
+import Redis from 'ioredis'
 
-import { isDev } from '~/global/env'
+import { REDIS_CLIENT } from '~/common/decorators/inject-redis.decorator'
+import { ConfigKeyPaths, IRedisConfig } from '~/config'
+import { API_CACHE_PREFIX } from '~/constants/cache.constant'
+import { getRedisKey } from '~/utils/redis.util'
 
 import { HelperModule } from './helper/helper.module'
 import { LoggerModule } from './logger/logger.module'
 import { MailerModule } from './mailer/mailer.module'
-
+import { RedisKeyvStore } from './redis/redis-keyv.store'
+import { RedisThrottlerStorage } from './redis/redis-throttler.storage'
 import { RedisModule } from './redis/redis.module'
 
 @Global()
 @Module({
   imports: [
-    // logger
-    LoggerModule.forRoot(),
-    // http
-    HttpModule,
-    // schedule
-    ScheduleModule.forRoot(),
-    // rate limit
-    ThrottlerModule.forRoot([
-      {
-        limit: 20,
-        ttl: 60000,
-      },
-    ]),
-    EventEmitterModule.forRoot({
-      wildcard: true,
-      delimiter: '.',
-      newListener: false,
-      removeListener: false,
-      maxListeners: 20,
-      verboseMemoryLeak: isDev,
-      ignoreErrors: false,
-    }),
-    // redis
+    LoggerModule,
     RedisModule,
-    // mailer
+    // 接口缓存（CacheInterceptor）写入 Redis，多实例共享；适配器由 @nestjs/cache-manager 包装成 Keyv
+    CacheModule.registerAsync({
+      isGlobal: true,
+      inject: [REDIS_CLIENT],
+      useFactory: (redis: Redis) => ({
+        stores: [
+          new RedisKeyvStore(redis, getRedisKey(API_CACHE_PREFIX)),
+        ],
+      }),
+    }),
+    // 限流计数存放在 Redis，多实例部署时按全局请求数限流
+    ThrottlerModule.forRootAsync({
+      inject: [REDIS_CLIENT],
+      useFactory: (redis: Redis) => ({
+        throttlers: [
+          { limit: 20, ttl: 60_000 },
+        ],
+        storage: new RedisThrottlerStorage(redis, getRedisKey('throttler:')),
+      }),
+    }),
+    // BullMQ 的 worker 需要阻塞命令，必须使用独立连接，因此传配置而不是复用 REDIS_CLIENT
+    BullModule.forRootAsync({
+      inject: [ConfigService],
+      useFactory: (configService: ConfigService<ConfigKeyPaths>) => ({
+        connection: {
+          ...configService.get<IRedisConfig>('redis'),
+          maxRetriesPerRequest: null,
+        },
+        prefix: getRedisKey('bullmq'),
+      }),
+    }),
     MailerModule,
-    // helper
     HelperModule,
   ],
-  exports: [HttpModule, MailerModule, RedisModule, HelperModule],
+  exports: [MailerModule, HelperModule],
 })
 export class SharedModule {}

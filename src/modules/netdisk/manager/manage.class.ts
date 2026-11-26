@@ -6,7 +6,10 @@ export class SFileInfo {
   @ApiProperty({ description: '文件id' })
   id: string
 
-  @ApiProperty({ description: '文件类型', enum: ['file', 'dir'] })
+  @ApiProperty({
+    description: '文件类型',
+    enum: ['file', 'dir'],
+  })
   type: FileType
 
   @ApiProperty({ description: '文件名称' })
@@ -26,7 +29,10 @@ export class SFileInfo {
 }
 
 export class SFileList {
-  @ApiProperty({ description: '文件列表', type: [SFileInfo] })
+  @ApiProperty({
+    description: '文件列表',
+    type: [SFileInfo],
+  })
   list: SFileInfo[]
 
   @ApiProperty({ description: '分页标志，空则代表加载完毕' })

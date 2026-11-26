@@ -1,4 +1,4 @@
-import type { FastifyRequest } from 'fastify'
+import type { NodeRequest } from '@nestjs/platform-node'
 
 import { ClassSerializerInterceptor, Module } from '@nestjs/common'
 import { ConfigModule } from '@nestjs/config'
@@ -7,12 +7,11 @@ import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core'
 import { ThrottlerGuard } from '@nestjs/throttler'
 import { ClsModule } from 'nestjs-cls'
 
-import config from '~/config'
+import config, { validateEnv } from '~/config'
 import { SharedModule } from '~/shared/shared.module'
 
 import { AllExceptionsFilter } from './common/filters/any-exception.filter'
 
-import { IdempotenceInterceptor } from './common/interceptors/idempotence.interceptor'
 import { TimeoutInterceptor } from './common/interceptors/timeout.interceptor'
 import { TransformInterceptor } from './common/interceptors/transform.interceptor'
 import { AuthModule } from './modules/auth/auth.module'
@@ -36,7 +35,11 @@ import { SocketModule } from './socket/socket.module'
       expandVariables: true,
       // 指定多个 env 文件时，第一个优先级最高
       envFilePath: ['.env.local', `.env.${process.env.NODE_ENV}`, '.env'],
-      load: [...Object.values(config)],
+      // 启动时一次性校验全部环境变量，缺失或格式错误直接失败
+      validate: validateEnv,
+      load: [
+        ...Object.values(config),
+      ],
     }),
     // 启用 CLS 上下文
     ClsModule.forRoot({
@@ -45,7 +48,7 @@ import { SocketModule } from './socket/socket.module'
       interceptor: {
         mount: true,
         setup: (cls, context) => {
-          const req = context.switchToHttp().getRequest<FastifyRequest<{ Params: { id?: string } }>>()
+          const req = context.switchToHttp().getRequest<NodeRequest>()
           if (req.params?.id && req.body) {
             // 供自定义参数验证器(UniqueConstraint)使用
             cls.set('operateId', Number.parseInt(req.params.id))
@@ -76,13 +79,15 @@ import { SocketModule } from './socket/socket.module'
 
     { provide: APP_INTERCEPTOR, useClass: ClassSerializerInterceptor },
     { provide: APP_INTERCEPTOR, useClass: TransformInterceptor },
-    { provide: APP_INTERCEPTOR, useFactory: () => new TimeoutInterceptor(15 * 1000) },
-    { provide: APP_INTERCEPTOR, useClass: IdempotenceInterceptor },
+    {
+      provide: APP_INTERCEPTOR,
+      useFactory: () => new TimeoutInterceptor(15 * 1000),
+    },
 
+    // 限流放在最前，被拒绝的请求不再进入鉴权和查库
+    { provide: APP_GUARD, useClass: ThrottlerGuard },
     { provide: APP_GUARD, useClass: JwtAuthGuard },
     { provide: APP_GUARD, useClass: RbacGuard },
-    { provide: APP_GUARD, useClass: ThrottlerGuard },
-
   ],
 })
 export class AppModule {}

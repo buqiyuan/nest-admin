@@ -1,4 +1,5 @@
-import { Column, Entity, ManyToMany, Relation } from 'typeorm'
+import type { Relation } from 'typeorm'
+import { Column, Entity, ManyToMany } from 'typeorm'
 
 import { CompleteEntity } from '~/common/entity/common.entity'
 
@@ -24,7 +25,12 @@ export class MenuEntity extends CompleteEntity {
   @Column({ nullable: true, default: '' })
   icon: string
 
-  @Column({ name: 'order_no', type: 'int', nullable: true, default: 0 })
+  @Column({
+    name: 'order_no',
+    type: 'int',
+    nullable: true,
+    default: 0,
+  })
   orderNo: number
 
   @Column({ name: 'component', nullable: true })

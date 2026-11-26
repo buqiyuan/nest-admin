@@ -1,6 +1,8 @@
 import { ConfigType, registerAs } from '@nestjs/config'
 
-import { env, envNumber } from '~/global/env'
+import { z } from 'zod'
+
+import { parseEnv, zEnvInt } from '~/global/env'
 
 export const securityRegToken = 'security'
 
@@ -78,11 +80,35 @@ export function assertStrongSecret(name: string, raw: string | undefined | null)
   return secret
 }
 
-export const SecurityConfig = registerAs(securityRegToken, () => ({
-  jwtSecret: assertStrongSecret('JWT_SECRET', env('JWT_SECRET')),
-  jwtExprire: envNumber('JWT_EXPIRE'),
-  refreshSecret: assertStrongSecret('REFRESH_TOKEN_SECRET', env('REFRESH_TOKEN_SECRET')),
-  refreshExpire: envNumber('REFRESH_TOKEN_EXPIRE'),
-}))
+function zStrongSecret(name: string) {
+  return z.string().optional().transform((value, ctx) => {
+    try {
+      return assertStrongSecret(name, value)
+    }
+    catch (error) {
+      ctx.addIssue({ code: 'custom', message: (error as Error).message })
+      return z.NEVER
+    }
+  })
+}
+
+export const securityEnvSchema = z.object({
+  JWT_SECRET: zStrongSecret('JWT_SECRET'),
+  /** 单位秒 */
+  JWT_EXPIRE: zEnvInt(86400),
+  REFRESH_TOKEN_SECRET: zStrongSecret('REFRESH_TOKEN_SECRET'),
+  /** 单位秒 */
+  REFRESH_TOKEN_EXPIRE: zEnvInt(2592000),
+})
+
+export const SecurityConfig = registerAs(securityRegToken, () => {
+  const env = parseEnv(securityEnvSchema)
+  return {
+    jwtSecret: env.JWT_SECRET,
+    jwtExpire: env.JWT_EXPIRE,
+    refreshSecret: env.REFRESH_TOKEN_SECRET,
+    refreshExpire: env.REFRESH_TOKEN_EXPIRE,
+  }
+})
 
 export type ISecurityConfig = ConfigType<typeof SecurityConfig>

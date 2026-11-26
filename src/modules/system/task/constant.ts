@@ -8,5 +8,5 @@ export enum TaskType {
   Interval = 1,
 }
 
-export const SYS_TASK_QUEUE_NAME = 'system:sys-task'
-export const SYS_TASK_QUEUE_PREFIX = 'system:sys:task'
+/** BullMQ 队列名不能包含 `:` */
+export const SYS_TASK_QUEUE_NAME = 'sys-task'

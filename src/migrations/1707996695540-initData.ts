@@ -12,6 +12,6 @@ export class InitData1707996695540 implements MigrationInterface {
     await queryRunner.query(sql)
   }
 
-  public async down(queryRunner: QueryRunner): Promise<void> {
-  }
+  // 初始化数据不可逆，回滚为空操作
+  public async down(): Promise<void> {}
 }

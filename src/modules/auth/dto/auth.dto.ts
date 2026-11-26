@@ -37,7 +37,10 @@ export class RegisterDto {
   @MaxLength(16)
   password: string
 
-  @ApiProperty({ description: '语言', examples: ['EN', 'ZH'] })
+  @ApiProperty({
+    description: '语言',
+    examples: ['EN', 'ZH'],
+  })
   @IsString()
   lang: string
 }

@@ -85,7 +85,9 @@ function filterAsyncRoutes(menus: MenuEntity[], parentRoute: MenuEntity): RouteR
     let realRoute: RouteRecordRaw
 
     const genFullPath = (path: string, parentPath) => {
-      return uniqueSlash(path.startsWith('/') ? path : `/${parentPath}/${path}`)
+      return uniqueSlash(path.startsWith('/')
+        ? path
+        : `/${parentPath}/${path}`)
     }
 
     if (!parentRoute && !menu.parentId && menu.type === 1) {

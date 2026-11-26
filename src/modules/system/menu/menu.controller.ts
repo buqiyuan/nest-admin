@@ -9,7 +9,6 @@ import {
   Query,
 } from '@nestjs/common'
 import { ApiOperation, ApiTags } from '@nestjs/swagger'
-import { flattenDeep } from 'lodash'
 
 import { ApiResult } from '~/common/decorators/api-result.decorator'
 import { IdParam } from '~/common/decorators/id-param.decorator'
@@ -38,7 +37,9 @@ export class MenuController {
 
   @Get()
   @ApiOperation({ summary: '获取所有菜单列表' })
-  @ApiResult({ type: [MenuItemInfo] })
+  @ApiResult({
+    type: [MenuItemInfo],
+  })
   @Perm(permissions.LIST)
   async list(@Query() dto: MenuQueryDto) {
     return this.menuService.list(dto)
@@ -92,7 +93,7 @@ export class MenuController {
 
     // 如果有子目录，一并删除
     const childMenus = await this.menuService.findChildMenus(id)
-    await this.menuService.deleteMenuItem(flattenDeep([id, childMenus]))
+    await this.menuService.deleteMenuItem([id, childMenus].flat(Infinity) as number[])
     // 刷新在线用户权限
     await this.menuService.refreshOnlineUserPerms()
   }

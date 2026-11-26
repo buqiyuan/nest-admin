@@ -10,7 +10,9 @@ import { StorageService } from './storage.service'
 const services = [StorageService]
 
 @Module({
-  imports: [TypeOrmModule.forFeature([Storage, UserEntity])],
+  imports: [
+    TypeOrmModule.forFeature([Storage, UserEntity]),
+  ],
   controllers: [StorageController],
   providers: [...services],
   exports: [TypeOrmModule, ...services],

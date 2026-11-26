@@ -13,7 +13,9 @@ export function createPaginationObject<T>({
   limit: number
 }): Pagination<T> {
   const totalPages
-    = totalItems !== undefined ? Math.ceil(totalItems / limit) : undefined
+    = totalItems !== undefined
+      ? Math.ceil(totalItems / limit)
+      : undefined
 
   const meta: IPaginationMeta = {
     totalItems,

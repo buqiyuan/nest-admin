@@ -1,7 +1,5 @@
 # 启动前复制 .env.production.example 为 .env.production，并设置至少 32 位的随机
 # JWT_SECRET 与 REFRESH_TOKEN_SECRET。密钥缺失、过短或仍是已知占位值时，应用会拒绝启动。
-version: '3'
-
 services:
   nest-admin-web:
     image: buqiyuan/vue3-antdv-admin:stable
@@ -33,6 +31,11 @@ services:
     volumes:
       - ./__data/mysql/:/var/lib/mysql/ # ./__data/mysql/ 路径可以替换成自己的路径
       - ./deploy/sql/:/docker-entrypoint-initdb.d/ # 初始化的脚本，若 ./__data/mysql/ 文件夹存在数据，则不会执行初始化脚本
+    healthcheck:
+      test: [CMD-SHELL, 'mysqladmin ping -h 127.0.0.1 -uroot -p"$$MYSQL_ROOT_PASSWORD" --silent']
+      interval: 10s
+      timeout: 5s
+      retries: 10
     networks:
       - nest_admin_net
 
@@ -47,6 +50,11 @@ services:
       - '${REDIS_PORT}:6379'
     command: >
       --requirepass ${REDIS_PASSWORD}
+    healthcheck:
+      test: [CMD-SHELL, 'redis-cli -a "${REDIS_PASSWORD}" --no-auth-warning ping | grep PONG']
+      interval: 10s
+      timeout: 5s
+      retries: 10
     networks:
       - nest_admin_net
 
@@ -68,10 +76,20 @@ services:
       - '${APP_PORT}:${APP_PORT}'
     volumes:
       - ./logs/:${PROJECT_DIR}/logs/ # ./logs 日志文件挂载到容器外部
-    # 当前服务启动之前先要把depends_on指定的服务启动起来才行
+      - ./__data/upload/:${PROJECT_DIR}/public/upload/ # 本地上传文件持久化
+    # 就绪探针同时检查数据库与 Redis；/health/live 只表示进程存活
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:${APP_PORT}/api/health/ready').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      start_period: 60s
+      retries: 3
+    # 等数据库与 Redis 通过健康检查后再启动，避免首次初始化时迁移连接失败
     depends_on:
-      - mysql
-      - redis
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
     networks:
       - nest_admin_net
 

@@ -1,11 +1,12 @@
-import { Injectable } from '@nestjs/common'
+import { Inject, Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common'
 import { Subscriber } from 'rxjs'
 import { In } from 'typeorm'
 
 import { ROOT_ROLE_ID } from '~/constants/system.constant'
-
 import { RoleEntity } from '~/modules/system/role/role.entity'
 import { UserEntity } from '~/modules/user/user.entity'
+import { RedisSubPub } from '~/shared/redis/redis-subpub'
+import { REDIS_PUBSUB } from '~/shared/redis/redis.constant'
 
 export interface MessageEvent {
   data?: string | number | object
@@ -14,57 +15,94 @@ export interface MessageEvent {
   retry?: number
 }
 
-const clientMap: Map<number, Subscriber<MessageEvent>[]> = new Map()
+interface SseBroadcast {
+  /** 不传表示推送给所有在线用户 */
+  uids?: number[]
+  event: MessageEvent
+}
 
+const SSE_CHANNEL = 'sse'
+
+/**
+ * SSE 连接只存在于建立连接的实例上。推送消息经 Redis 广播，各实例只投递给自己持有的连接，
+ * 多实例部署时任意实例都能通知到全部在线用户。
+ */
 @Injectable()
-export class SseService {
+export class SseService implements OnModuleInit, OnModuleDestroy {
+  private readonly logger = new Logger(SseService.name)
+  private readonly clients = new Map<number, Set<Subscriber<MessageEvent>>>()
+  private readonly onBroadcast = (message: SseBroadcast) => this.deliver(message)
+
+  constructor(@Inject(REDIS_PUBSUB) private readonly pubsub: RedisSubPub) {}
+
+  async onModuleInit() {
+    await this.pubsub.subscribe(SSE_CHANNEL, this.onBroadcast)
+  }
+
+  async onModuleDestroy() {
+    await this.pubsub.unsubscribe(SSE_CHANNEL, this.onBroadcast)
+  }
+
   addClient(uid: number, subscriber: Subscriber<MessageEvent>) {
-    const clients = clientMap.get(uid) || []
-    clientMap.set(uid, clients.concat(subscriber))
+    let set = this.clients.get(uid)
+    if (!set) {
+      set = new Set()
+      this.clients.set(uid, set)
+    }
+    set.add(subscriber)
   }
 
-  /** 移除与关闭指定端的用户(允许多端登录时的情况) */
+  /** 移除与关闭指定端的连接(允许多端登录时的情况) */
   removeClient(uid: number, subscriber: Subscriber<MessageEvent>): void {
-    const clients = clientMap.get(uid)
-    const targetIndex = clients?.findIndex(client => client === subscriber)
-    if (targetIndex !== -1)
-      clients?.splice(targetIndex, 1).at(0)?.complete()
+    const set = this.clients.get(uid)
+    if (!set?.delete(subscriber))
+      return
+    subscriber.complete()
+    if (set.size === 0)
+      this.clients.delete(uid)
   }
 
-  /** 移除与关闭指定用户的连接 */
-  removeClients(uid: number): void {
-    const clients = clientMap.get(uid)
-    clients?.forEach((client) => {
-      client?.complete()
-    })
-    clientMap.delete(uid)
+  /** 关闭本实例上的所有连接，用于应用关闭 */
+  closeLocalClients(): void {
+    this.clients.forEach(set => set.forEach((subscriber) => {
+      subscriber.next({ type: 'close', data: 'bye~' })
+      subscriber.complete()
+    }))
+    this.clients.clear()
   }
 
   /** 推送给指定用户 */
-  sendToClients(uid: number, data: MessageEvent): void {
-    const clients = clientMap.get(uid)
-    clients?.forEach((client) => {
-      client?.next?.(data)
+  sendToClients(uid: number | number[], event: MessageEvent): void {
+    this.broadcast({
+      uids: [uid].flat(),
+      event,
     })
   }
 
   /** 推送给所有用户 */
-  sendToAllUser(data: MessageEvent): void {
-    clientMap.forEach((client, uid) => {
-      this.sendToClients(uid, data)
+  sendToAllUser(event: MessageEvent): void {
+    this.broadcast({ event })
+  }
+
+  private broadcast(message: SseBroadcast) {
+    this.pubsub.publish(SSE_CHANNEL, message).catch((error) => {
+      this.logger.error('SSE 消息广播失败', error)
     })
+  }
+
+  private deliver({ uids, event }: SseBroadcast) {
+    const targets = uids ?? [
+      ...this.clients.keys(),
+    ]
+    for (const uid of targets)
+      this.clients.get(uid)?.forEach(subscriber => subscriber.next(event))
   }
 
   /**
    * 通知前端重新获取权限菜单
-   * @param uid
-   * @constructor
    */
   async noticeClientToUpdateMenusByUserIds(uid: number | number[]) {
-    const userIds = [].concat(uid) as number[]
-    userIds.forEach((uid) => {
-      this.sendToClients(uid, { type: 'updatePermsAndMenus' })
-    })
+    this.sendToClients(uid, { type: 'updatePermsAndMenus' })
   }
 
   /**
@@ -77,6 +115,7 @@ export class SseService {
           id: In(menuIds),
         },
       },
+      select: { id: true },
     })
     const roleIds = roleMenus.map(n => n.id).concat(ROOT_ROLE_ID)
     await this.noticeClientToUpdateMenusByRoleIds(roleIds)
@@ -92,10 +131,9 @@ export class SseService {
           id: In(roleIds),
         },
       },
+      select: { id: true },
     })
-    if (users) {
-      const userIds = users.map(n => n.id)
-      await this.noticeClientToUpdateMenusByUserIds(userIds)
-    }
+    if (users.length)
+      await this.noticeClientToUpdateMenusByUserIds(users.map(n => n.id))
   }
 }

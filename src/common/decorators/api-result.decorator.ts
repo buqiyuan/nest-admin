@@ -7,10 +7,16 @@ import { ResOp } from '~/common/model/response.model'
 const baseTypeNames = ['String', 'Number', 'Boolean']
 
 function genBaseProp(type: Type<any>) {
-  if (baseTypeNames.includes(type.name))
-    return { type: type.name.toLocaleLowerCase() }
-  else
-    return { $ref: getSchemaPath(type) }
+  if (baseTypeNames.includes(type.name)) {
+    return {
+      type: type.name.toLocaleLowerCase(),
+    }
+  }
+  else {
+    return {
+      $ref: getSchemaPath(type),
+    }
+  }
 }
 
 /**
@@ -34,7 +40,9 @@ export function ApiResult<TModel extends Type<any>>({
         properties: {
           items: {
             type: 'array',
-            items: { $ref: getSchemaPath(type[0]) },
+            items: {
+              $ref: getSchemaPath(type[0]),
+            },
           },
           meta: {
             type: 'object',
@@ -63,7 +71,9 @@ export function ApiResult<TModel extends Type<any>>({
     prop = { type: 'null', default: null }
   }
 
-  const model = Array.isArray(type) ? type[0] : type
+  const model = Array.isArray(type)
+    ? type[0]
+    : type
 
   return applyDecorators(
     ApiExtraModels(model),
@@ -79,7 +89,9 @@ export function ApiResult<TModel extends Type<any>>({
           status: status ?? (isPost ? HttpStatus.CREATED : HttpStatus.OK),
           schema: {
             allOf: [
-              { $ref: getSchemaPath(ResOp) },
+              {
+                $ref: getSchemaPath(ResOp),
+              },
               {
                 properties: {
                   data: prop,

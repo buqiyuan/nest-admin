@@ -1,12 +1,11 @@
 import { Injectable } from '@nestjs/common'
 import { InjectRepository } from '@nestjs/typeorm'
-import { Between, Like, Repository } from 'typeorm'
+import { Between, In, Like, Repository } from 'typeorm'
 
 import { paginateRaw } from '~/helper/paginate'
 import { PaginationTypeEnum } from '~/helper/paginate/interface'
 import { Pagination } from '~/helper/paginate/pagination'
 import { Storage } from '~/modules/tools/storage/storage.entity'
-import { UserEntity } from '~/modules/user/user.entity'
 import { deleteFile } from '~/utils'
 
 import { StorageCreateDto, StoragePageDto } from './storage.dto'
@@ -17,8 +16,6 @@ export class StorageService {
   constructor(
     @InjectRepository(Storage)
     private storageRepository: Repository<Storage>,
-    @InjectRepository(UserEntity)
-    private userRepository: Repository<UserEntity>,
   ) {}
 
   async create(dto: StorageCreateDto, userId: number): Promise<void> {
@@ -32,7 +29,9 @@ export class StorageService {
    * 删除文件
    */
   async delete(fileIds: number[]): Promise<void> {
-    const items = await this.storageRepository.findByIds(fileIds)
+    const items = await this.storageRepository.findBy({
+      id: In(fileIds),
+    })
     await this.storageRepository.delete(fileIds)
 
     items.forEach((el) => {
@@ -54,16 +53,23 @@ export class StorageService {
       .createQueryBuilder('storage')
       .leftJoinAndSelect('sys_user', 'user', 'storage.user_id = user.id')
       .where({
-        ...(name && { name: Like(`%${name}%`) }),
+        ...(name && {
+          name: Like(`%${name}%`),
+        }),
         ...(type && { type }),
         ...(extName && { extName }),
-        ...(size && { size: Between(size[0], size[1]) }),
-        ...(time && { createdAt: Between(time[0], time[1]) }),
-        ...(username && {
-          userId: await (await this.userRepository.findOneBy({ username }))?.id,
+        ...(size && {
+          size: Between(size[0], size[1]),
+        }),
+        ...(time && {
+          createdAt: Between(time[0], time[1]),
         }),
       })
       .orderBy('storage.created_at', 'DESC')
+
+    // 按上传者过滤；用户不存在时应返回空结果，而不是忽略该条件
+    if (username)
+      queryBuilder.andWhere('user.username = :username', { username })
 
     const { items, ...rest } = await paginateRaw<Storage>(queryBuilder, {
       page,

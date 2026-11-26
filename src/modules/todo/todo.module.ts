@@ -8,7 +8,9 @@ import { TodoService } from './todo.service'
 const services = [TodoService]
 
 @Module({
-  imports: [TypeOrmModule.forFeature([TodoEntity])],
+  imports: [
+    TypeOrmModule.forFeature([TodoEntity]),
+  ],
   controllers: [TodoController],
   providers: [...services],
   exports: [TypeOrmModule, ...services],

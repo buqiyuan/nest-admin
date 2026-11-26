@@ -39,9 +39,9 @@ export class EntityExistConstraint implements ValidatorConstraintInterface {
       // 传入的是实体类
       repo = this.dataSource.getRepository(args.constraints[0])
     }
-    // 通过查询记录是否存在进行验证
-    const item = await repo.findOne({ where: { [field]: value } })
-    return !!item
+    return repo.exists({
+      where: { [field]: value },
+    })
   }
 
   defaultMessage(args: ValidationArguments) {
@@ -63,12 +63,12 @@ function IsEntityExist(
 ): (object: Record<string, any>, propertyName: string) => void
 
 function IsEntityExist(
-  condition: { entity: ObjectType<any>, field?: string },
+  condition: Condition,
   validationOptions?: ValidationOptions,
 ): (object: Record<string, any>, propertyName: string) => void
 
 function IsEntityExist(
-  condition: ObjectType<any> | { entity: ObjectType<any>, field?: string },
+  condition: ObjectType<any> | Condition,
   validationOptions?: ValidationOptions,
 ): (object: Record<string, any>, propertyName: string) => void {
   return (object: Record<string, any>, propertyName: string) => {

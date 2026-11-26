@@ -1,105 +1,56 @@
-import type {
-  OnGatewayConnection,
-  OnGatewayDisconnect,
-} from '@nestjs/websockets'
-import type { Socket } from 'socket.io'
-import { } from '@nestjs/common'
-import { OnEvent } from '@nestjs/event-emitter'
-import { JwtService } from '@nestjs/jwt'
+import type { OnGatewayConnection, OnGatewayDisconnect } from '@nestjs/websockets'
+import type { Namespace, Socket } from 'socket.io'
 import { WebSocketServer } from '@nestjs/websockets'
-import { Namespace } from 'socket.io'
-
-import { EventBusEvents } from '~/constants/event-bus.constant'
 
 import { TokenService } from '~/modules/auth/services/token.service'
-import { CacheService } from '~/shared/redis/cache.service'
 
-import { BroadcastBaseGateway } from '../base.gateway'
+import { BaseGateway } from '../base.gateway'
 import { BusinessEvents } from '../business-event.constant'
 
-export interface AuthGatewayOptions {
-  namespace: string
-}
+/**
+ * 需要登录才能连接的网关基类：握手时校验 access token 是否为服务端签发且仍有效
+ */
+export abstract class AuthGateway extends BaseGateway implements OnGatewayConnection, OnGatewayDisconnect {
+  /** 命名空间网关注入的是 Namespace；挂载了 Redis adapter，emit 会同步到所有实例 */
+  @WebSocketServer()
+  protected namespace: Namespace
 
-// eslint-disable-next-line ts/ban-ts-comment
-// @ts-expect-error
-export interface IAuthGateway extends OnGatewayConnection, OnGatewayDisconnect, BroadcastBaseGateway {}
-
-export function createAuthGateway(options: AuthGatewayOptions): new (...args: any[]) => IAuthGateway {
-  const { namespace } = options
-
-  class AuthGateway extends BroadcastBaseGateway implements IAuthGateway {
-    constructor(
-      protected readonly jwtService: JwtService,
-      protected readonly tokenService: TokenService,
-      private readonly cacheService: CacheService,
-    ) {
-      super()
-    }
-
-    @WebSocketServer()
-    protected namespace: Namespace
-
-    async authFailed(client: Socket) {
-      client.send(
-        this.gatewayMessageFormat(BusinessEvents.AUTH_FAILED, '认证失败'),
-      )
-      client.disconnect()
-    }
-
-    async authToken(token: string): Promise<boolean> {
-      if (typeof token !== 'string')
-        return false
-
-      // 签名正确还不够，必须是登录时写入数据库的 access token。
-      return this.tokenService.hasIssuedAccessToken(token)
-    }
-
-    async handleConnection(client: Socket) {
-      const token
-        = client.handshake.query.token
-          || client.handshake.headers.authorization
-          || client.handshake.headers.Authorization
-      if (!token)
-        return this.authFailed(client)
-
-      if (!(await this.authToken(token as string)))
-        return this.authFailed(client)
-
-      super.handleConnect(client)
-
-      const sid = client.id
-      this.tokenSocketIdMap.set(token.toString(), sid)
-    }
-
-    handleDisconnect(client: Socket) {
-      super.handleDisconnect(client)
-    }
-
-    tokenSocketIdMap = new Map<string, string>()
-
-    @OnEvent(EventBusEvents.TokenExpired)
-    handleTokenExpired(token: string) {
-      // consola.debug(`token expired: ${token}`)
-
-      const server = this.namespace.server
-      const sid = this.tokenSocketIdMap.get(token)
-      if (!sid)
-        return false
-
-      const socket = server.of(`/${namespace}`).sockets.get(sid)
-      if (socket) {
-        socket.disconnect()
-        super.handleDisconnect(socket)
-        return true
-      }
-      return false
-    }
-
-    override broadcast(event: BusinessEvents, data: any) {
-      this.cacheService.emitter.of(`/${namespace}`).emit('message', this.gatewayMessageFormat(event, data))
-    }
+  constructor(protected readonly tokenService: TokenService) {
+    super()
   }
 
-  return AuthGateway
+  private authFailed(client: Socket) {
+    client.send(this.gatewayMessageFormat(BusinessEvents.AUTH_FAILED, '认证失败'))
+    client.disconnect()
+  }
+
+  private extractToken(client: Socket): string | undefined {
+    const raw = client.handshake.auth?.token
+      ?? client.handshake.query.token
+      ?? client.handshake.headers.authorization
+    const token = Array.isArray(raw)
+      ? raw[0]
+      : raw
+    return typeof token === 'string'
+      ? token.replace(/^Bearer\s+/i, '')
+      : undefined
+  }
+
+  async handleConnection(client: Socket) {
+    const token = this.extractToken(client)
+    // 签名正确还不够，必须是登录时写入数据库、尚未注销的 access token
+    if (!token || !(await this.tokenService.hasIssuedAccessToken(token)))
+      return this.authFailed(client)
+
+    super.handleConnect(client)
+  }
+
+  handleDisconnect(client: Socket) {
+    super.handleDisconnect(client)
+  }
+
+  /** 向当前命名空间下所有实例的客户端广播 */
+  broadcast(event: BusinessEvents, data: unknown) {
+    this.namespace.emit('message', this.gatewayMessageFormat(event, data))
+  }
 }

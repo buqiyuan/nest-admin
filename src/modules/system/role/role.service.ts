@@ -1,14 +1,14 @@
 import { Injectable } from '@nestjs/common'
 import { InjectEntityManager, InjectRepository } from '@nestjs/typeorm'
-import { isEmpty, isNil } from 'lodash'
 import { EntityManager, In, Like, Repository } from 'typeorm'
-
 import { PagerDto } from '~/common/dto/pager.dto'
+
 import { ROOT_ROLE_ID } from '~/constants/system.constant'
 import { paginate } from '~/helper/paginate'
 import { Pagination } from '~/helper/paginate/pagination'
 import { MenuEntity } from '~/modules/system/menu/menu.entity'
 import { RoleEntity } from '~/modules/system/role/role.entity'
+import { isEmpty } from '~/utils/is.util'
 
 import { RoleDto, RoleQueryDto, RoleUpdateDto } from './role.dto'
 
@@ -46,10 +46,24 @@ export class RoleService {
     const queryBuilder = await this.roleRepository
       .createQueryBuilder('role')
       .where({
-        ...(name ? { name: Like(`%${name}%`) } : null),
-        ...(value ? { value: Like(`%${value}%`) } : null),
-        ...(remark ? { remark: Like(`%${remark}%`) } : null),
-        ...(!isNil(status) ? { status } : null),
+        ...(name
+          ? {
+              name: Like(`%${name}%`),
+            }
+          : null),
+        ...(value
+          ? {
+              value: Like(`%${value}%`),
+            }
+          : null),
+        ...(remark
+          ? {
+              remark: Like(`%${remark}%`),
+            }
+          : null),
+        ...(status != null
+          ? { status }
+          : null),
       })
 
     return paginate<RoleEntity>(queryBuilder, {
@@ -70,11 +84,18 @@ export class RoleService {
       .getOne()
 
     const menus = await this.menuRepository.find({
-      where: { roles: { id } },
-      select: ['id'],
+      where: {
+        roles: { id },
+      },
+      select: {
+        id: true,
+      },
     })
 
-    return { ...info, menuIds: menus.map(m => m.id) }
+    return {
+      ...info,
+      menuIds: menus.map(m => m.id),
+    }
   }
 
   async delete(id: number): Promise<void> {
@@ -90,7 +111,9 @@ export class RoleService {
     const role = await this.roleRepository.save({
       ...data,
       menus: menuIds
-        ? await this.menuRepository.findBy({ id: In(menuIds) })
+        ? await this.menuRepository.findBy({
+            id: In(menuIds),
+          })
         : [],
     })
 
@@ -104,9 +127,13 @@ export class RoleService {
   async update(id, { menuIds, ...data }: RoleUpdateDto): Promise<void> {
     await this.roleRepository.update(id, data)
     await this.entityManager.transaction(async (manager) => {
-      const role = await this.roleRepository.findOne({ where: { id } })
+      const role = await this.roleRepository.findOne({
+        where: { id },
+      })
       role.menus = menuIds?.length
-        ? await this.menuRepository.findBy({ id: In(menuIds) })
+        ? await this.menuRepository.findBy({
+            id: In(menuIds),
+          })
         : []
       await manager.save(role)
     })
@@ -170,7 +197,7 @@ export class RoleService {
    * 根据角色ID查找是否有关联用户
    */
   async checkUserByRoleId(id: number): Promise<boolean> {
-    return this.roleRepository.exist({
+    return this.roleRepository.exists({
       where: {
         users: {
           roles: { id },

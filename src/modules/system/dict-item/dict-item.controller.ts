@@ -6,7 +6,6 @@ import { IdParam } from '~/common/decorators/id-param.decorator'
 import { ApiSecurityAuth } from '~/common/decorators/swagger.decorator'
 import { UpdaterPipe } from '~/common/pipes/updater.pipe'
 import { Pagination } from '~/helper/paginate/pagination'
-import { AuthUser } from '~/modules/auth/decorators/auth-user.decorator'
 import { definePermission, Perm } from '~/modules/auth/decorators/permission.decorator'
 import { DictItemEntity } from '~/modules/system/dict-item/dict-item.entity'
 
@@ -29,7 +28,10 @@ export class DictItemController {
 
   @Get()
   @ApiOperation({ summary: '获取字典项列表' })
-  @ApiResult({ type: [DictItemEntity], isPage: true })
+  @ApiResult({
+    type: [DictItemEntity],
+    isPage: true,
+  })
   @Perm(permissions.LIST)
   async list(@Query() dto: DictItemQueryDto): Promise<Pagination<DictItemEntity>> {
     return this.dictItemService.page(dto)
@@ -38,7 +40,7 @@ export class DictItemController {
   @Post()
   @ApiOperation({ summary: '新增字典项' })
   @Perm(permissions.CREATE)
-  async create(@Body() dto: DictItemDto, @AuthUser() user: IAuthUser): Promise<void> {
+  async create(@Body() dto: DictItemDto): Promise<void> {
     await this.dictItemService.create(dto)
   }
 

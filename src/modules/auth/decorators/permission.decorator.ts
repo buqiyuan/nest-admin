@@ -1,15 +1,13 @@
 import { applyDecorators, SetMetadata } from '@nestjs/common'
 
-import { isPlainObject } from 'lodash'
-
 import { PERMISSION_KEY } from '../auth.constant'
 
- type TupleToObject<T extends string, P extends ReadonlyArray<string>> = {
-   [K in Uppercase<P[number]>]: `${T}:${Lowercase<K>}`
- }
- type AddPrefixToObjectValue<T extends string, P extends Record<string, string>> = {
-   [K in keyof P]: K extends string ? `${T}:${P[K]}` : never
- }
+type TupleToObject<T extends string, P extends ReadonlyArray<string>> = {
+  [K in Uppercase<P[number]>]: `${T}:${Lowercase<K>}`
+}
+type AddPrefixToObjectValue<T extends string, P extends Record<string, string>> = {
+  [K in keyof P]: K extends string ? `${T}:${P[K]}` : never
+}
 
 /** 资源操作需要特定的权限 */
 export function Perm(permission: string | string[]) {
@@ -35,23 +33,25 @@ let permissions: string[] = []
  */
 export function definePermission<T extends string, U extends Record<string, string>>(modulePrefix: T, actionMap: U): AddPrefixToObjectValue<T, U>
 export function definePermission<T extends string, U extends ReadonlyArray<string>>(modulePrefix: T, actions: U): TupleToObject<T, U>
-export function definePermission(modulePrefix: string, actions) {
-  if (isPlainObject(actions)) {
-    Object.entries(actions).forEach(([key, action]) => {
-      actions[key] = `${modulePrefix}:${action}`
-    })
-    permissions = [...new Set([...permissions, ...Object.values<string>(actions)])]
-    return actions
-  }
-  else if (Array.isArray(actions)) {
-    const permissionFormats = actions.map(action => `${modulePrefix}:${action}`)
-    permissions = [...new Set([...permissions, ...permissionFormats])]
+export function definePermission(modulePrefix: string, actions: Record<string, string> | ReadonlyArray<string>) {
+  // 数组形式转换为 { ACTION: 'action' } 再统一处理
+  const actionMap: Record<string, string> = Array.isArray(actions)
+    ? Object.fromEntries(actions.map(action => [
+        action.toUpperCase(),
+        action,
+      ]))
+    : { ...actions }
 
-    return actions.reduce((prev, action) => {
-      prev[action.toUpperCase()] = `${modulePrefix}:${action}`
-      return prev
-    }, {})
-  }
+  const result = Object.fromEntries(
+    Object.entries(actionMap).map(([key, action]) => [key, `${modulePrefix}:${action}`]),
+  )
+  permissions = [
+    ...new Set([
+      ...permissions,
+      ...Object.values(result),
+    ]),
+  ]
+  return result
 }
 
 /** 获取所有通过 definePermission 定义的权限 */

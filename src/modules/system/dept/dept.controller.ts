@@ -31,7 +31,9 @@ export class DeptController {
 
   @Get()
   @ApiOperation({ summary: '获取部门列表' })
-  @ApiResult({ type: [DeptEntity] })
+  @ApiResult({
+    type: [DeptEntity],
+  })
   @Perm(permissions.LIST)
   async list(@Query() dto: DeptQueryDto, @AuthUser('uid')uid: number): Promise<DeptEntity[]> {
     return this.deptService.getDeptTree(uid, dto)
@@ -67,17 +69,10 @@ export class DeptController {
     if (count > 0)
       throw new BusinessException(ErrorEnum.DEPARTMENT_HAS_ASSOCIATED_USERS)
 
-    const count2 = await this.deptService.countChildDept(id)
-    console.log('count2', count2)
-    if (count2 > 0)
+    const childCount = await this.deptService.countChildDept(id)
+    if (childCount > 0)
       throw new BusinessException(ErrorEnum.DEPARTMENT_HAS_CHILD_DEPARTMENTS)
 
     await this.deptService.delete(id)
   }
-
-  // @Post('move')
-  // @ApiOperation({ summary: '部门移动排序' })
-  // async move(@Body() dto: MoveDeptDto): Promise<void> {
-  //   await this.deptService.move(dto.depts);
-  // }
 }

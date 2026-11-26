@@ -1,4 +1,4 @@
-import { Body, Controller, Headers, Post, UseGuards } from '@nestjs/common'
+import { Body, Controller, Headers, Post } from '@nestjs/common'
 import { ApiOperation, ApiTags } from '@nestjs/swagger'
 
 import { ApiResult } from '~/common/decorators/api-result.decorator'
@@ -9,12 +9,10 @@ import { UserService } from '../user/user.service'
 import { AuthService } from './auth.service'
 import { Public } from './decorators/public.decorator'
 import { LoginDto, RegisterDto } from './dto/auth.dto'
-import { LocalGuard } from './guards/local.guard'
 import { LoginToken } from './models/auth.model'
 import { CaptchaService } from './services/captcha.service'
 
 @ApiTags('Auth - 认证模块')
-@UseGuards(LocalGuard)
 @Public()
 @Controller('auth')
 export class AuthController {

@@ -8,7 +8,9 @@ import { UploadService } from './upload.service'
 const services = [UploadService]
 
 @Module({
-  imports: [forwardRef(() => StorageModule)],
+  imports: [
+    forwardRef(() => StorageModule),
+  ],
   controllers: [UploadController],
   providers: [...services],
   exports: [...services],

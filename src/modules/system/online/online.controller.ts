@@ -1,7 +1,7 @@
+import type { NodeRequest } from '@nestjs/platform-node'
+
 import { Body, Controller, Get, Post, Req } from '@nestjs/common'
 import { ApiExtraModels, ApiOperation, ApiTags } from '@nestjs/swagger'
-
-import { FastifyRequest } from 'fastify'
 
 import { ApiResult } from '~/common/decorators/api-result.decorator'
 import { ApiSecurityAuth } from '~/common/decorators/swagger.decorator'
@@ -25,9 +25,11 @@ export class OnlineController {
 
   @Get('list')
   @ApiOperation({ summary: '查询当前在线用户' })
-  @ApiResult({ type: [OnlineUserInfo] })
+  @ApiResult({
+    type: [OnlineUserInfo],
+  })
   @Perm(permissions.LIST)
-  async list(@Req() req: FastifyRequest): Promise<OnlineUserInfo[]> {
+  async list(@Req() req: NodeRequest): Promise<OnlineUserInfo[]> {
     return this.onlineService.listOnlineUser(req.accessToken)
   }
 

@@ -1,3 +1,4 @@
+import type { NodeRequest, NodeResponse } from '@nestjs/platform-node'
 import {
   ArgumentsHost,
   Catch,
@@ -6,7 +7,6 @@ import {
   HttpStatus,
   Logger,
 } from '@nestjs/common'
-import { FastifyReply, FastifyRequest } from 'fastify'
 import { QueryFailedError } from 'typeorm'
 
 import { BusinessException } from '~/common/exceptions/biz.exception'
@@ -14,10 +14,9 @@ import { ErrorEnum } from '~/constants/error-code.constant'
 
 import { isDev } from '~/global/env'
 
-interface myError {
-  readonly status: number
+interface ErrorLike {
+  readonly status?: number
   readonly statusCode?: number
-
   readonly message?: string
 }
 
@@ -25,83 +24,59 @@ interface myError {
 export class AllExceptionsFilter implements ExceptionFilter {
   private readonly logger = new Logger(AllExceptionsFilter.name)
 
-  constructor() {
-    this.registerCatchAllExceptionsHook()
-  }
-
   catch(exception: unknown, host: ArgumentsHost) {
     const ctx = host.switchToHttp()
-    const request = ctx.getRequest<FastifyRequest>()
-    const response = ctx.getResponse<FastifyReply>()
-
-    const url = request.raw.url!
+    const request = ctx.getRequest<NodeRequest>()
+    const response = ctx.getResponse<NodeResponse>()
 
     const status = this.getStatus(exception)
     let message = this.getErrorMessage(exception)
 
-    // 系统内部错误时
-    if (
-      status === HttpStatus.INTERNAL_SERVER_ERROR
-      && !(exception instanceof BusinessException)
-    ) {
-      Logger.error(exception, undefined, 'Catch')
-
-      // 生产环境下隐藏错误信息
+    if (status === HttpStatus.INTERNAL_SERVER_ERROR && !(exception instanceof BusinessException)) {
+      this.logger.error(exception)
+      // 生产环境隐藏内部错误细节（如 SQL 报错），避免泄露表结构
       if (!isDev)
-        message = ErrorEnum.SERVER_ERROR?.split(':')[1]
+        message = ErrorEnum.SERVER_ERROR.split(':')[1]
     }
     else {
-      this.logger.warn(
-        `错误信息：(${status}) ${message} Path: ${decodeURI(url)}`,
-      )
+      this.logger.warn(`错误信息：(${status}) ${message} Path: ${safeDecodeURI(request.originalUrl)}`)
     }
 
-    const apiErrorCode = exception instanceof BusinessException ? exception.getErrorCode() : status
-
-    // 返回基础响应结果
     const resBody: IBaseResponse = {
-      code: apiErrorCode,
+      code: exception instanceof BusinessException
+        ? exception.getErrorCode()
+        : status,
       message,
       data: null,
     }
 
-    response.status(status).send(resBody)
+    response.status(status).json(resBody)
   }
 
-  getStatus(exception: unknown): number {
-    if (exception instanceof HttpException) {
+  private getStatus(exception: unknown): number {
+    if (exception instanceof HttpException)
       return exception.getStatus()
-    }
-    else if (exception instanceof QueryFailedError) {
-      // console.log('driverError', exception.driverError.code)
+    if (exception instanceof QueryFailedError)
       return HttpStatus.INTERNAL_SERVER_ERROR
-    }
-    else {
-      return (exception as myError)?.status
-        ?? (exception as myError)?.statusCode ?? HttpStatus.INTERNAL_SERVER_ERROR
-    }
+
+    const error = exception as ErrorLike | undefined
+    return error?.status ?? error?.statusCode ?? HttpStatus.INTERNAL_SERVER_ERROR
   }
 
-  getErrorMessage(exception: unknown): string {
-    if (exception instanceof HttpException) {
+  private getErrorMessage(exception: unknown): string {
+    if (exception instanceof HttpException || exception instanceof QueryFailedError)
       return exception.message
-    }
-    else if (exception instanceof QueryFailedError) {
-      return exception.message
-    }
 
-    else {
-      return (exception as any)?.response?.message ?? (exception as myError)?.message ?? `${exception}`
-    }
+    const error = exception as (ErrorLike & { response?: { message?: string } }) | undefined
+    return error?.response?.message ?? error?.message ?? String(exception)
   }
+}
 
-  registerCatchAllExceptionsHook() {
-    process.on('unhandledRejection', (reason) => {
-      console.error('unhandledRejection: ', reason)
-    })
-
-    process.on('uncaughtException', (err) => {
-      console.error('uncaughtException: ', err)
-    })
+function safeDecodeURI(url: string) {
+  try {
+    return decodeURI(url)
+  }
+  catch {
+    return url
   }
 }

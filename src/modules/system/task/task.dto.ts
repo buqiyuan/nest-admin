@@ -1,4 +1,3 @@
-import { BadRequestException } from '@nestjs/common'
 import { ApiProperty, ApiPropertyOptional, IntersectionType, PartialType } from '@nestjs/swagger'
 import {
   IsDateString,
@@ -15,26 +14,24 @@ import {
   ValidatorConstraint,
   ValidatorConstraintInterface,
 } from 'class-validator'
-import { CronExpressionParser } from 'cron-parser';
-import { isEmpty } from 'lodash'
+import { CronExpressionParser } from 'cron-parser'
 
 import { PagerDto } from '~/common/dto/pager.dto'
 import { IsUnique } from '~/shared/database/constraints/unique.constraint'
 
 import { TaskEntity } from './task.entity'
 
-// cron 表达式验证，bull lib下引用了cron-parser
+// 与 BullMQ 解析 pattern 使用同一个 cron-parser，保证校验通过的表达式一定能被调度
 @ValidatorConstraint({ name: 'isCronExpression', async: false })
 export class IsCronExpression implements ValidatorConstraintInterface {
   validate(value: string, _args: ValidationArguments) {
+    if (typeof value !== 'string' || !value.trim())
+      return false
     try {
-      if (isEmpty(value))
-        throw new BadRequestException('cron expression is empty')
-
       CronExpressionParser.parse(value)
       return true
     }
-    catch (e) {
+    catch {
       return false
     }
   }
@@ -67,12 +64,12 @@ export class TaskDto {
 
   @ApiPropertyOptional({ description: '开始时间', type: Date })
   @IsDateString()
-  @ValidateIf(o => !isEmpty(o.startTime))
+  @ValidateIf(o => !!o.startTime)
   startTime: string
 
   @ApiPropertyOptional({ description: '结束时间', type: Date })
   @IsDateString()
-  @ValidateIf(o => !isEmpty(o.endTime))
+  @ValidateIf(o => !!o.endTime)
   endTime: string
 
   @ApiPropertyOptional({

@@ -1,27 +1,17 @@
-import { MultipartFile } from '@fastify/multipart'
 import { ApiProperty } from '@nestjs/swagger'
 
-import { IsDefined } from 'class-validator'
+/** multer 内存存储解析出的文件，platform-node 未导出该类型 */
+export interface UploadedFileInfo {
+  fieldname: string
+  originalname: string
+  encoding: string
+  mimetype: string
+  size: number
+  buffer: Buffer
+}
 
-import { IsFile } from './file.constraint'
-
+/** 仅用于 Swagger 描述 multipart 请求体 */
 export class FileUploadDto {
   @ApiProperty({ type: 'string', format: 'binary', description: '文件' })
-  @IsDefined()
-  @IsFile(
-    {
-      mimetypes: [
-        'image/png',
-        'image/gif',
-        'image/jpeg',
-        'image/webp',
-        'image/svg+xml',
-      ],
-      fileSize: 1024 * 1024 * 10,
-    },
-    {
-      message: '文件类型不正确',
-    },
-  )
-  file: MultipartFile
+  file: unknown
 }

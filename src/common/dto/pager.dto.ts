@@ -7,13 +7,15 @@ export enum Order {
   DESC = 'DESC',
 }
 
-export class PagerDto<T = any> {
+export class PagerDto {
   @ApiProperty({ minimum: 1, default: 1 })
   @Min(1)
   @IsInt()
   @Expose()
   @IsOptional({ always: true })
-  @Transform(({ value: val }) => (val ? Number.parseInt(val) : 1), {
+  @Transform(({ value: val }) => (val
+    ? Number.parseInt(val)
+    : 1), {
     toClassOnly: true,
   })
   page?: number
@@ -24,7 +26,9 @@ export class PagerDto<T = any> {
   @IsInt()
   @IsOptional({ always: true })
   @Expose()
-  @Transform(({ value: val }) => (val ? Number.parseInt(val) : 10), {
+  @Transform(({ value: val }) => (val
+    ? Number.parseInt(val)
+    : 10), {
     toClassOnly: true,
   })
   pageSize?: number
@@ -32,12 +36,14 @@ export class PagerDto<T = any> {
   @ApiProperty()
   @IsString()
   @IsOptional()
-  field?: string // | keyof T
+  field?: string
 
   @ApiProperty({ enum: Order })
   @IsEnum(Order)
   @IsOptional()
-  @Transform(({ value }) => (value === 'asc' ? Order.ASC : Order.DESC))
+  @Transform(({ value }) => (value === 'asc'
+    ? Order.ASC
+    : Order.DESC))
   order?: Order
 
   @Allow()

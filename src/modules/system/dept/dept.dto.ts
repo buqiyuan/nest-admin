@@ -31,7 +31,10 @@ export class DeptDto {
 }
 
 export class TransferDeptDto {
-  @ApiProperty({ description: '需要转移的管理员列表编号', type: [Number] })
+  @ApiProperty({
+    description: '需要转移的管理员列表编号',
+    type: [Number],
+  })
   @IsArray()
   @ArrayNotEmpty()
   userIds: number[]
@@ -56,7 +59,10 @@ export class MoveDept {
 }
 
 export class MoveDeptDto {
-  @ApiProperty({ description: '部门列表', type: [MoveDept] })
+  @ApiProperty({
+    description: '部门列表',
+    type: [MoveDept],
+  })
   @ValidateNested({ each: true })
   @Type(() => MoveDept)
   depts: MoveDept[]

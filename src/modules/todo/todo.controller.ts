@@ -39,7 +39,9 @@ export class TodoController {
 
   @Get()
   @ApiOperation({ summary: '获取Todo列表' })
-  @ApiResult({ type: [TodoEntity] })
+  @ApiResult({
+    type: [TodoEntity],
+  })
   @Perm(permissions.LIST)
   async list(@Query() dto: TodoQueryDto): Promise<Pagination<TodoEntity>> {
     return this.todoService.list(dto)

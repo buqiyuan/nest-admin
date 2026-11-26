@@ -3,9 +3,7 @@ import {
   Body,
   Controller,
   Delete,
-  forwardRef,
   Get,
-  Inject,
   Post,
   Put,
   Query,
@@ -41,13 +39,15 @@ export class RoleController {
   constructor(
     private roleService: RoleService,
     private menuService: MenuService,
-    @Inject(forwardRef(() => SseService))
     private sseService: SseService,
   ) {}
 
   @Get()
   @ApiOperation({ summary: '获取角色列表' })
-  @ApiResult({ type: [RoleEntity], isPage: true })
+  @ApiResult({
+    type: [RoleEntity],
+    isPage: true,
+  })
   @Perm(permissions.LIST)
   async list(@Query() dto: RoleQueryDto) {
     return this.roleService.list(dto)

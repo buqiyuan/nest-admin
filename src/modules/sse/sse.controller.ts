@@ -1,13 +1,15 @@
-import { BeforeApplicationShutdown, Controller, Headers, Ip, Param, ParseIntPipe, Req, Res, Sse } from '@nestjs/common'
+import type { NodeRequest } from '@nestjs/platform-node'
+
+import { BeforeApplicationShutdown, Controller, Headers, Logger, Param, ParseIntPipe, Req, Sse } from '@nestjs/common'
 import { ApiOperation, ApiTags } from '@nestjs/swagger'
 import { SkipThrottle } from '@nestjs/throttler'
-import { FastifyReply, FastifyRequest } from 'fastify'
-
 import { interval, Observable } from 'rxjs'
 
+import { Ip } from '~/common/decorators/http.decorator'
 import { ApiSecurityAuth } from '~/common/decorators/swagger.decorator'
 
 import { OnlineService } from '../system/online/online.service'
+
 import { MessageEvent, SseService } from './sse.service'
 
 @ApiTags('System - sse模块')
@@ -15,53 +17,39 @@ import { MessageEvent, SseService } from './sse.service'
 @SkipThrottle()
 @Controller('sse')
 export class SseController implements BeforeApplicationShutdown {
-  private replyMap: Map<number, FastifyReply> = new Map()
+  private readonly logger = new Logger(SseController.name)
 
   constructor(private readonly sseService: SseService, private onlineService: OnlineService) { }
 
-  private closeAllConnect() {
-    this.sseService.sendToAllUser({
-      type: 'close',
-      data: 'bye~',
-    })
-    this.replyMap.forEach((reply) => {
-      reply.raw.end().destroy()
-    })
-  }
-
-  // 通过控制台关闭程序时触发
+  // 先关闭 SSE 长连接，否则 HTTP 服务器会一直等待这些连接结束
   beforeApplicationShutdown() {
-    // console.log('beforeApplicationShutdown')
-    this.closeAllConnect()
+    this.sseService.closeLocalClients()
   }
 
   @ApiOperation({ summary: '服务端推送消息' })
   @Sse(':uid')
-  async sse(
+  sse(
     @Param('uid', ParseIntPipe) uid: number,
-    @Req() req: FastifyRequest,
-    @Res() res: FastifyReply,
+    @Req() req: NodeRequest,
     @Ip() ip: string,
     @Headers('user-agent') ua: string,
-  ): Promise<Observable<MessageEvent>> {
-    this.replyMap.set(uid, res)
-    this.onlineService.addOnlineUser(req.accessToken, ip, ua)
+  ): Observable<MessageEvent> {
+    const { accessToken } = req
+    this.onlineService.addOnlineUser(accessToken, ip, ua).catch((error) => {
+      this.logger.error('记录在线用户失败', error)
+    })
 
     return new Observable((subscriber) => {
-      // 定时推送，保持连接
-      const subscription = interval(12000).subscribe(() => {
-        subscriber.next({ type: 'ping' })
-      })
-      // console.log(`user-${uid}已连接`)
+      // 定时推送，保持连接（避免被代理按空闲超时断开）
+      const heartbeat = interval(12000).subscribe(() => subscriber.next({ type: 'ping' }))
       this.sseService.addClient(uid, subscriber)
 
-      // 当客户端断开连接时
-      req.raw.on('close', () => {
-        subscription.unsubscribe()
+      req.once('close', () => {
+        heartbeat.unsubscribe()
         this.sseService.removeClient(uid, subscriber)
-        this.replyMap.delete(uid)
-        this.onlineService.removeOnlineUser(req.accessToken)
-        console.log(`user-${uid}已关闭`)
+        this.onlineService.removeOnlineUser(accessToken).catch((error) => {
+          this.logger.error('移除在线用户失败', error)
+        })
       })
     })
   }

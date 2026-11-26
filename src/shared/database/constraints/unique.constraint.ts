@@ -6,7 +6,6 @@ import {
   ValidatorConstraint,
   ValidatorConstraintInterface,
 } from 'class-validator'
-import { isNil, merge } from 'lodash'
 import { ClsService } from 'nestjs-cls'
 import { DataSource, Not, ObjectType } from 'typeorm'
 
@@ -27,17 +26,14 @@ export class UniqueConstraint implements ValidatorConstraintInterface {
   constructor(private dataSource: DataSource, private readonly cls: ClsService) {}
 
   async validate(value: any, args: ValidationArguments) {
-    // 获取要验证的模型和字段
-    const config: Omit<Condition, 'entity'> = {
-      field: args.property,
-    }
+    // 空值交给 IsNotEmpty 等规则处理；TypeORM 1 遇到 where 中的 undefined/null 会直接抛错
+    if (value == null)
+      return true
 
-    const condition = ('entity' in args.constraints[0]
-      ? merge(config, args.constraints[0])
-      : {
-          ...config,
-          entity: args.constraints[0],
-        }) as unknown as Required<Condition>
+    const constraint = args.constraints[0]
+    const condition = ('entity' in constraint
+      ? { field: args.property, ...constraint }
+      : { field: args.property, entity: constraint }) as Required<Condition>
 
     if (!condition.entity)
       return false
@@ -58,16 +54,16 @@ export class UniqueConstraint implements ValidatorConstraintInterface {
       const operateId = this.cls.get('operateId')
       // 如果是编辑操作，则排除自身
       if (Number.isInteger(operateId)) {
-        andWhere = { id: Not(operateId) }
+        andWhere = {
+          id: Not(operateId),
+        }
       }
 
-      return isNil(
-        await repo.findOne({
-          where: { [condition.field]: value, ...andWhere },
-        }),
-      )
+      return !(await repo.exists({
+        where: { [condition.field]: value, ...andWhere },
+      }))
     }
-    catch (err) {
+    catch {
       // 如果数据库操作异常则验证失败
       return false
     }
@@ -76,17 +72,13 @@ export class UniqueConstraint implements ValidatorConstraintInterface {
   defaultMessage(args: ValidationArguments) {
     const { entity, field, message } = args.constraints[0] as Condition
     const queryProperty = field ?? args.property
-    // if (!(args.object as any).getManager)
-    //   return 'getManager function not been found!'
 
     if (!entity)
       return 'Model not been specified!'
 
-    if (message) {
+    if (message)
       return message
-    }
 
-    // return `${queryProperty} of ${entity.name} must been unique!`
     return `${queryProperty} of ${entity.name} must been unique!`
   }
 }

@@ -11,7 +11,11 @@ import { DeptService } from './dept.service'
 const services = [DeptService]
 
 @Module({
-  imports: [TypeOrmModule.forFeature([DeptEntity]), UserModule, RoleModule],
+  imports: [
+    TypeOrmModule.forFeature([DeptEntity]),
+    UserModule,
+    RoleModule,
+  ],
   controllers: [DeptController],
   providers: [...services],
   exports: [TypeOrmModule, ...services],

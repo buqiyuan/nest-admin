@@ -1,17 +1,15 @@
+import type { NodeRequest } from '@nestjs/platform-node'
+
 import { createParamDecorator, ExecutionContext } from '@nestjs/common'
-import { FastifyRequest } from 'fastify'
 
 type Payload = keyof IAuthUser
 
 /**
- * @description 获取当前登录用户信息, 并挂载到request上
+ * 获取 JwtAuthGuard 挂载到 request 上的当前登录用户
  */
 export const AuthUser = createParamDecorator(
   (data: Payload, ctx: ExecutionContext) => {
-    const request = ctx.switchToHttp().getRequest<FastifyRequest>()
-    // auth guard will mount this
-    const user = request.user as IAuthUser
-
+    const { user } = ctx.switchToHttp().getRequest<NodeRequest>()
     return data ? user?.[data] : user
   },
 )

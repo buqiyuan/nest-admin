@@ -1,27 +1,37 @@
 import { ForbiddenException } from '@nestjs/common'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { BusinessException } from '~/common/exceptions/biz.exception'
-import { md5 } from '~/utils'
+import { md5, verifyPassword } from '~/utils'
+
+import { AccessTokenEntity } from '../auth/entities/access-token.entity'
 
 import { DEMO_ADMIN_ACCOUNT_MESSAGE } from './demo-admin.util'
 import { UserService } from './user.service'
 
 const MESSAGE = '演示环境不允许修改管理员账号或密码'
 
+/** 修改密码后应写入新的 scrypt 哈希并清空旧版盐值 */
+const scryptUpdate = {
+  password: expect.stringMatching(/^scrypt\$/),
+  psalt: '',
+}
+
 function createService() {
   const userRepository = {
-    findOneBy: jest.fn(),
-    findBy: jest.fn(),
-    update: jest.fn().mockResolvedValue(undefined),
-    delete: jest.fn().mockResolvedValue(undefined),
+    findOneBy: vi.fn(),
+    findBy: vi.fn(),
+    update: vi.fn().mockResolvedValue(undefined),
+    delete: vi.fn().mockResolvedValue(undefined),
   }
   const entityManager = {
-    transaction: jest.fn().mockResolvedValue(undefined),
+    transaction: vi.fn().mockResolvedValue(undefined),
   }
   const redis = {
-    get: jest.fn().mockResolvedValue(''),
-    set: jest.fn().mockResolvedValue('OK'),
-    del: jest.fn().mockResolvedValue(1),
+    get: vi.fn().mockResolvedValue(''),
+    set: vi.fn().mockResolvedValue('OK'),
+    del: vi.fn().mockResolvedValue(1),
+    incr: vi.fn().mockResolvedValue(2),
   }
   const service = new UserService(
     redis as any,
@@ -32,7 +42,12 @@ function createService() {
     {} as any,
   )
 
-  return { service, userRepository, entityManager, redis }
+  return {
+    service,
+    userRepository,
+    entityManager,
+    redis,
+  }
 }
 
 describe('userService demo admin credentials', () => {
@@ -43,6 +58,8 @@ describe('userService demo admin credentials', () => {
       previous.set(key, process.env[key])
       delete process.env[key]
     }
+    // 修改密码会吊销已签发的令牌，单测中没有数据库连接
+    vi.spyOn(AccessTokenEntity, 'find').mockResolvedValue([])
   })
 
   afterEach(() => {
@@ -53,10 +70,11 @@ describe('userService demo admin credentials', () => {
       else
         process.env[key] = value
     }
+    vi.restoreAllMocks()
   })
 
   it('still lets admin change password when demo protection is off', async () => {
-    const { service, userRepository } = createService()
+    const { service, userRepository, redis } = createService()
     const salt = 'salt'
     userRepository.findOneBy.mockResolvedValue({
       id: 1,
@@ -67,10 +85,11 @@ describe('userService demo admin credentials', () => {
 
     await service.updatePassword(1, { oldPassword: 'a123456', newPassword: 'b123456' })
 
-    expect(userRepository.update).toHaveBeenCalledWith(
-      { id: 1 },
-      { password: md5(`b123456${salt}`) },
-    )
+    expect(userRepository.update).toHaveBeenCalledWith({ id: 1 }, scryptUpdate)
+    const [, { password }] = userRepository.update.mock.calls[0]
+    await expect(verifyPassword('b123456', password)).resolves.toEqual({ valid: true, needsRehash: false })
+    // 密码版本号递增，旧令牌随之失效
+    expect(redis.incr).toHaveBeenCalled()
   })
 
   it('rejects self-service password change for admin when DEMO_MODE=true', async () => {
@@ -102,10 +121,7 @@ describe('userService demo admin credentials', () => {
 
     await service.updatePassword(2, { oldPassword: 'a123456', newPassword: 'b123456' })
 
-    expect(userRepository.update).toHaveBeenCalledWith(
-      { id: 2 },
-      { password: md5(`b123456${salt}`) },
-    )
+    expect(userRepository.update).toHaveBeenCalledWith({ id: 2 }, scryptUpdate)
   })
 
   it('keeps the old-password check for non-admin users', async () => {
@@ -150,10 +166,7 @@ describe('userService demo admin credentials', () => {
 
     await service.forceUpdatePassword(8, 'b123456')
 
-    expect(userRepository.update).toHaveBeenCalledWith(
-      { id: 8 },
-      { password: md5(`b123456${salt}`) },
-    )
+    expect(userRepository.update).toHaveBeenCalledWith({ id: 8 }, scryptUpdate)
   })
 
   it('rejects admin username, password, and disable updates, but allows other fields', async () => {
@@ -202,7 +215,9 @@ describe('userService demo admin credentials', () => {
     expect(byId.userRepository.findBy).not.toHaveBeenCalled()
 
     const byName = createService()
-    byName.userRepository.findBy.mockResolvedValue([{ id: 9, username: 'admin' }])
+    byName.userRepository.findBy.mockResolvedValue([
+      { id: 9, username: 'admin' },
+    ])
     await expect(byName.service.delete([9])).rejects.toThrow(MESSAGE)
     expect(byName.userRepository.delete).not.toHaveBeenCalled()
   })
@@ -210,7 +225,9 @@ describe('userService demo admin credentials', () => {
   it('still deletes a normal user in demo mode and keeps the root-user error when demo mode is off', async () => {
     process.env.DEMO_MODE = 'true'
     const demo = createService()
-    demo.userRepository.findBy.mockResolvedValue([{ id: 2, username: 'user' }])
+    demo.userRepository.findBy.mockResolvedValue([
+      { id: 2, username: 'user' },
+    ])
     demo.userRepository.findOneBy.mockResolvedValue({ id: 1 })
 
     await demo.service.delete([2])

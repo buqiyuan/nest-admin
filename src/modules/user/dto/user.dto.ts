@@ -14,9 +14,9 @@ import {
   MinLength,
   ValidateIf,
 } from 'class-validator'
-import { isEmpty } from 'lodash'
-
 import { PagerDto } from '~/common/dto/pager.dto'
+
+import { isEmpty } from '~/utils/is.util'
 
 export class UserDto {
   @ApiProperty({ description: '头像' })
@@ -38,7 +38,10 @@ export class UserDto {
   })
   password: string
 
-  @ApiProperty({ description: '归属角色', type: [Number] })
+  @ApiProperty({
+    description: '归属角色',
+    type: [Number],
+  })
   @ArrayNotEmpty()
   @ArrayMinSize(1)
   @ArrayMaxSize(3)
@@ -85,7 +88,7 @@ export class UserDto {
 
 export class UserUpdateDto extends PartialType(UserDto) {}
 
-export class UserQueryDto extends IntersectionType(PagerDto<UserDto>, PartialType(UserDto)) {
+export class UserQueryDto extends IntersectionType(PagerDto, PartialType(UserDto)) {
   @ApiProperty({ description: '归属大区', example: 1, required: false })
   @IsInt()
   @IsOptional()

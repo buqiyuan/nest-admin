@@ -1,37 +1,12 @@
-import { JwtService } from '@nestjs/jwt'
-import {
-  GatewayMetadata,
-  OnGatewayConnection,
-  OnGatewayDisconnect,
-  WebSocketGateway,
-  WebSocketServer,
-} from '@nestjs/websockets'
-
-import { Server } from 'socket.io'
+import { GatewayMetadata, WebSocketGateway } from '@nestjs/websockets'
 
 import { TokenService } from '~/modules/auth/services/token.service'
-import { CacheService } from '~/shared/redis/cache.service'
 
-import { createAuthGateway } from '../shared/auth.gateway'
-
-const AuthGateway = createAuthGateway({ namespace: 'admin' })
+import { AuthGateway } from '../shared/auth.gateway'
 
 @WebSocketGateway<GatewayMetadata>({ namespace: 'admin' })
-export class AdminEventsGateway
-  extends AuthGateway
-  implements OnGatewayConnection, OnGatewayDisconnect {
-  constructor(
-    protected readonly jwtService: JwtService,
-    protected readonly tokenService: TokenService,
-    private readonly cacheService: CacheService,
-  ) {
-    super(jwtService, tokenService, cacheService)
-  }
-
-  @WebSocketServer()
-  protected _server: Server
-
-  get server() {
-    return this._server
+export class AdminEventsGateway extends AuthGateway {
+  constructor(tokenService: TokenService) {
+    super(tokenService)
   }
 }

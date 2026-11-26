@@ -1,7 +1,6 @@
 import { Injectable } from '@nestjs/common'
 import Redis from 'ioredis'
 
-import { isEmpty } from 'lodash'
 import { InjectRedis } from '~/common/decorators/inject-redis.decorator'
 
 import { BusinessException } from '~/common/exceptions/biz.exception'
@@ -21,12 +20,10 @@ export class CaptchaService {
    * 校验图片验证码
    */
   async checkImgCaptcha(id: string, code: string): Promise<void> {
-    const result = await this.redis.get(genCaptchaImgKey(id))
-    if (isEmpty(result) || code.toLowerCase() !== result.toLowerCase())
+    // 取出即删除，每个验证码只能校验一次，防止在有效期内反复猜测
+    const result = await this.redis.getdel(genCaptchaImgKey(id))
+    if (!result || code.toLowerCase() !== result.toLowerCase())
       throw new BusinessException(ErrorEnum.INVALID_VERIFICATION_CODE)
-
-    // 校验成功后移除验证码
-    await this.redis.del(genCaptchaImgKey(id))
   }
 
   async log(

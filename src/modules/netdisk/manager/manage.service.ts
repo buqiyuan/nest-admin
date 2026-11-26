@@ -1,17 +1,18 @@
-import { basename, extname } from 'node:path'
+import type { IOssConfig } from '~/config'
 
+import { basename, extname } from 'node:path'
 import { Inject, Injectable } from '@nestjs/common'
-import { isEmpty } from 'lodash'
 import * as qiniu from 'qiniu'
 import { auth, conf, rs } from 'qiniu'
+import { OssConfig } from '~/config'
 
-import { IOssConfig, OssConfig } from '~/config'
 import { NETDISK_COPY_SUFFIX, NETDISK_DELIMITER, NETDISK_HANDLE_MAX_ITEM, NETDISK_LIMIT } from '~/constants/oss.constant'
-
 import { AccountInfo } from '~/modules/user/user.model'
-import { UserService } from '~/modules/user/user.service'
 
+import { UserService } from '~/modules/user/user.service'
 import { generateRandomValue } from '~/utils'
+
+import { isEmpty } from '~/utils/is.util'
 
 import { SFileInfo, SFileInfoDetail, SFileList } from './manage.class'
 import { FileOpItem } from './manage.dto'
@@ -241,7 +242,9 @@ export class NetDiskManageService {
    * @returns true创建成功
    */
   async createDir(dirName: string): Promise<void> {
-    const safeDirName = dirName.endsWith('/') ? dirName : `${dirName}/`
+    const safeDirName = dirName.endsWith('/')
+      ? dirName
+      : `${dirName}/`
     return new Promise((resolve, reject) => {
       // 上传一个空文件以用于显示文件夹效果
       const formUploader = new qiniu.form_up.FormUploader(this.config)

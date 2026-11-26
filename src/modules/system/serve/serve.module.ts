@@ -8,7 +8,9 @@ import { ServeService } from './serve.service'
 const providers = [ServeService]
 
 @Module({
-  imports: [forwardRef(() => SystemModule)],
+  imports: [
+    forwardRef(() => SystemModule),
+  ],
   controllers: [ServeController],
   providers: [...providers],
   exports: [...providers],

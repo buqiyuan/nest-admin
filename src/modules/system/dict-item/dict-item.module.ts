@@ -8,7 +8,9 @@ import { DictItemService } from './dict-item.service'
 const services = [DictItemService]
 
 @Module({
-  imports: [TypeOrmModule.forFeature([DictItemEntity])],
+  imports: [
+    TypeOrmModule.forFeature([DictItemEntity]),
+  ],
   controllers: [DictItemController],
   providers: [...services],
   exports: [TypeOrmModule, ...services],

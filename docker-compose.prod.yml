@@ -1,7 +1,5 @@
 # 启动前复制 .env.production.example 为 .env.production，并设置至少 32 位的随机
 # JWT_SECRET 与 REFRESH_TOKEN_SECRET。密钥缺失、过短或仍是已知占位值时，应用会拒绝启动。
-version: '3'
-
 services:
   nest-admin-server:
     image: buqiyuan/nest-admin-server:stable
@@ -15,6 +13,15 @@ services:
       - 'host.docker.internal:host-gateway'
     ports:
       - '${APP_PORT}:${APP_PORT}'
+    volumes:
+      - ./logs/:/nest-admin/logs/
+      - ./__data/upload/:/nest-admin/public/upload/
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:${APP_PORT}/api/health/ready').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      start_period: 60s
+      retries: 3
     networks:
       - nest_admin_net
 

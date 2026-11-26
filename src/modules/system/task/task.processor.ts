@@ -1,65 +1,50 @@
-import { OnQueueCompleted, Process, Processor } from '@nestjs/bull'
+import { OnWorkerEvent, Processor, WorkerHost } from '@nestjs/bullmq'
 import { Logger } from '@nestjs/common'
-import { Job } from 'bull'
+import { Job } from 'bullmq'
 
 import { TaskLogService } from '../log/services/task-log.service'
 
 import { SYS_TASK_QUEUE_NAME } from './constant'
 import { TaskService } from './task.service'
+import { TaskJobPayload } from './task.util'
 
-import { SYS_TASK_JOB_NAME } from './task.util'
-
-export interface ExecuteData {
-  id: number
-  args?: string | null
-  service: string
-}
-
-@Processor(SYS_TASK_QUEUE_NAME)
-export class TaskConsumer {
+@Processor(SYS_TASK_QUEUE_NAME, {
+  // 默认 30s 的锁会把稍慢的任务判定为 stalled 并重复执行
+  lockDuration: 120_000,
+  stalledInterval: 120_000,
+  maxStalledCount: 3,
+})
+export class TaskConsumer extends WorkerHost {
   private logger = new Logger(TaskConsumer.name)
 
   constructor(
     private taskService: TaskService,
     private taskLogService: TaskLogService,
-  ) {}
-
-  @Process(SYS_TASK_JOB_NAME)
-  async handle(job: Job<ExecuteData>): Promise<void> {
-    await this.execute(job)
+  ) {
+    super()
   }
 
-  /**
-   * 升级前入队的任务没有 job name，Bull 会落到 `__default__`。
-   * 启动时会清掉这些旧任务；这里仍接住，避免漏掉清理前已经弹出的一拍。
-   */
-  @Process()
-  async handleLegacy(job: Job<ExecuteData>): Promise<void> {
-    await this.execute(job)
-  }
-
-  private async execute(job: Job<ExecuteData>): Promise<void> {
-    const startTime = Date.now()
+  async process(job: Job<TaskJobPayload>): Promise<void> {
     const { data } = job
     if (!data?.service || data.id == null) {
-      this.logger.warn(`skip job ${job.id}: payload is not a task descriptor`)
+      this.logger.warn(`跳过 job ${job.id}：数据不是任务描述`)
       return
     }
 
+    const startTime = Date.now()
     try {
       await this.taskService.callService(data.service, data.args)
-      const timing = Date.now() - startTime
-      await this.taskLogService.create(data.id, 1, timing)
+      await this.taskLogService.create(data.id, 1, Date.now() - startTime)
     }
     catch (e) {
-      const timing = Date.now() - startTime
-      await this.taskLogService.create(data.id, 0, timing, `${e}`)
+      // 任务自身的失败只记录到任务日志，不让 BullMQ 重试，避免有副作用的任务被重复执行
+      await this.taskLogService.create(data.id, 0, Date.now() - startTime, `${e}`)
     }
   }
 
-  @OnQueueCompleted()
-  onCompleted(job: Job<ExecuteData>) {
-    void this.taskService.updateTaskCompleteStatus(job).catch((error) => {
+  @OnWorkerEvent('completed')
+  onCompleted(job: Job<TaskJobPayload>) {
+    this.taskService.updateTaskCompleteStatus(job).catch((error) => {
       this.logger.error(`updateTaskCompleteStatus failed: ${error}`)
     })
   }

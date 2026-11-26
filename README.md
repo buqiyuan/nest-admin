@@ -1,6 +1,6 @@
 # nest-admin
 
-[![OpenRepos](https://img.shields.io/endpoint?url=https://openrepos.org/status/nest-admin.openrepos.org.json&style=flat-square)](https://nest-admin.openrepos.org/) ![](https://img.shields.io/github/commit-activity/m/buqiyuan/nest-admin) ![](https://img.shields.io/github/license/buqiyuan/nest-admin) ![](https://img.shields.io/github/repo-size/buqiyuan/nest-admin) ![](https://img.shields.io/github/languages/top/buqiyuan/nest-admin)
+[![OpenRepos](https://img.shields.io/endpoint?url=https://openrepos.org/status/nest-admin.openrepos.org.json&style=flat-square)](https://nest-admin.openrepos.org/) ![commit activity](https://img.shields.io/github/commit-activity/m/buqiyuan/nest-admin) ![license](https://img.shields.io/github/license/buqiyuan/nest-admin) ![repo size](https://img.shields.io/github/repo-size/buqiyuan/nest-admin) ![top language](https://img.shields.io/github/languages/top/buqiyuan/nest-admin)
 
 **基于 NestJs + TypeScript + TypeORM + Redis + MySql + Vue3 + Ant Design Vue 编写的一款简单高效的前后端分离的权限管理系统。希望这个项目在全栈的路上能够帮助到你。**
 
@@ -39,10 +39,25 @@ openssl rand -base64 48   # REFRESH_TOKEN_SECRET
 
 ## 环境要求
 
-- `nodejs` `20`+
+- `nodejs` `24.11`+
 - `docker` `20.x`+ ，其中 `docker compose`版本需要 `2.17.0`+
-- `mysql` `8.x`+
-- 使用 [`pnpm`](https://pnpm.io/zh/) 包管理器安装项目依赖
+- `mysql` `8.x`+，`redis` `6.2`+（验证码使用 `GETDEL`）
+- 使用 [`pnpm`](https://pnpm.io/zh/) `12` 安装项目依赖（版本由 `packageManager` 字段锁定，执行 `corepack enable` 即可）
+
+## 技术栈
+
+| 分类 | 选型 |
+| --- | --- |
+| 框架 | NestJS 12，HTTP 层使用官方 `@nestjs/platform-node` |
+| ORM | TypeORM 1 + MySQL（`mysql2`） |
+| 缓存 / 限流 | Redis（`ioredis`），接口缓存基于 cache-manager 7，限流计数存放在 Redis，多实例共享 |
+| 队列 / 定时任务 | BullMQ Job Scheduler，系统定时任务与用户任务均为分布式调度，多实例只执行一次 |
+| 认证 | `@nestjs/jwt` 自定义守卫（无 passport），scrypt 密码哈希，旧 md5 密码登录时自动升级 |
+| 日志 | `nestjs-pino`，开发环境 `pino-pretty`，生产输出 JSON 到 stdout，可选按天滚动文件 |
+| 配置 | `@nestjs/config` + Zod 启动时校验全部环境变量 |
+| 实时通信 | Socket.IO Redis adapter；SSE 通过 Redis Pub/Sub 跨实例推送 |
+| 健康检查 | `@nestjs/terminus`，`/api/health/live` 存活探针、`/api/health/ready` 就绪探针（数据库 + Redis） |
+| 测试 / 规范 | Vitest、ESLint（`@antfu/eslint-config`）、TypeScript 6 |
 
 演示环境账号密码：
 
@@ -72,7 +87,9 @@ openssl rand -base64 48   # REFRESH_TOKEN_SECRET
 docker build -t web-api .
 ```
 
-镜像启动时会等待 `DB_HOST`（默认 `mysql`）的 `${DB_PORT:-3306}`，再执行迁移并交给 `pm2-runtime`。生产镜像不包含 devDependency `cross-env`，因此迁移直接调用 `typeorm` CLI，而不是 `pnpm migration:run`。`JWT_SECRET` 和 `REFRESH_TOKEN_SECRET` 需要在运行时注入，不要写进镜像。
+镜像启动时会等待 `DB_HOST`（默认 `mysql`）的 `${DB_PORT:-3306}`，执行迁移后以单进程运行 `node dist/main.js`。需要更多算力时请增加容器副本数，而不是在容器内开 cluster；限流、缓存、定时任务、SSE、WebSocket 均已支持多实例。生产镜像不包含 devDependency `cross-env`，因此迁移直接调用 `typeorm` CLI，而不是 `pnpm migration:run`。`JWT_SECRET` 和 `REFRESH_TOKEN_SECRET` 需要在运行时注入，不要写进镜像。
+
+compose 会把 `./logs` 与 `./__data/upload` 挂载进容器，分别保存滚动日志与本地上传文件；并对应用配置了基于 `/api/health/ready` 的健康检查。
 
 ```bash
 pnpm docker:up
@@ -167,17 +184,26 @@ pnpm migration:revert
 更多细节，请移步至[官方文档](https://typeorm.io/migrations)
 
 > [!TIP]
-> 如果你的`实体类`或`数据库配置`有更新，请执行`npm run build`后再进行数据库迁移相关操作。
+> 如果你的`实体类`或`数据库配置`有更新，请执行`pnpm build`后再进行数据库迁移相关操作。TypeORM CLI 使用 `dist/config/data-source.js`，会按 `.env.local`、`.env.${NODE_ENV}`、`.env` 的顺序加载环境变量。
+
+## 从旧版本升级
+
+- 登录、修改密码都会使用 scrypt 重新哈希；旧的 md5 密码在下次成功登录时自动升级，无需迁移脚本。
+- 修改密码、禁用账号会立即吊销该用户全部已签发令牌，并递增密码版本号。
+- 验证码改为一次性使用（校验后立即删除），前端在登录失败后需要刷新验证码。
+- 定时任务由 Bull 迁移到 BullMQ，队列前缀变为 `bullmq`。应用启动时会根据数据库中「运行中」的任务自动重建调度，旧 `bull` 前缀下的 Redis 数据可以手动清理。
+- 健康检查接口返回 terminus 标准结构（`status` / `info` / `error` / `details`）。
+- 新增环境变量 `CORS_ORIGIN`（默认 `*`，多个来源用逗号分隔）；删除不再使用的 `SWAGGER_VERSION`。
 
 ## 系统截图
 
-![](https://s1.ax1x.com/2021/12/11/oTi1nf.png)
+![系统截图 1](https://s1.ax1x.com/2021/12/11/oTi1nf.png)
 
-![](https://s1.ax1x.com/2021/12/11/oTithj.png)
+![系统截图 2](https://s1.ax1x.com/2021/12/11/oTithj.png)
 
-![](https://s1.ax1x.com/2021/12/11/oTirHU.png)
+![系统截图 3](https://s1.ax1x.com/2021/12/11/oTirHU.png)
 
-![](https://s1.ax1x.com/2021/12/11/oTia3n.png)
+![系统截图 4](https://s1.ax1x.com/2021/12/11/oTia3n.png)
 
 ### 欢迎 Star && PR
 

@@ -39,7 +39,10 @@ export class TasksModule {
       global: true,
       module: TasksModule,
       imports: [SystemModule, LogModule],
-      providers: [...providers, ...aliasProviders],
+      providers: [
+        ...providers,
+        ...aliasProviders,
+      ],
       exports: aliasProviders,
     }
   }
