@@ -1,30 +1,80 @@
 name: Deploy
 
+# 后端自动部署：main 分支上后端相关文件变更后，SSH 到 VPS，拉取最新代码、构建镜像并用 docker compose 重启。
+# 不再依赖 "Sync To Gitee" 工作流（它失败/被跳过也会触发部署），也支持手动触发。
 on:
-  workflow_run:
-    workflows: [Sync To Gitee]
-    types:
-      - completed
+  push:
+    branches: [main]
+    paths:
+      - src/**
+      - deploy/**
+      - Dockerfile
+      - docker-compose.prod.yml
+      - package.json
+      - pnpm-lock.yaml
+      - .github/workflows/deploy.yml
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-backend
+  cancel-in-progress: false
+
+permissions:
+  contents: read
 
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
+      - name: Check deploy secrets
+        env:
+          REMOTE_HOST: ${{ secrets.REMOTE_HOST }}
+          REMOTE_USERNAME: ${{ secrets.REMOTE_USERNAME }}
+          REMOTE_SSH_KEY: ${{ secrets.REMOTE_SSH_KEY }}
+          REMOTE_WORKDIR: ${{ secrets.REMOTE_WORKDIR }}
+        run: |
+          for v in REMOTE_HOST REMOTE_USERNAME REMOTE_SSH_KEY REMOTE_WORKDIR; do
+            if [ -z "${!v}" ]; then
+              echo "::error::缺少仓库 Secret: $v"
+              missing=1
+            fi
+          done
+          [ -z "$missing" ]
+
       - name: Deploy to remote server
-        uses: appleboy/ssh-action@master
+        uses: appleboy/ssh-action@v1.2.5
+        env:
+          DEPLOY_ENV_FILE: ${{ secrets.DEPLOY_ENV_FILE }}
+          DEPLOY_ENV_PROD_FILE: ${{ secrets.DEPLOY_ENV_PROD_FILE }}
+          REMOTE_WORKDIR: ${{ secrets.REMOTE_WORKDIR }}
         with:
           host: ${{ secrets.REMOTE_HOST }}
           username: ${{ secrets.REMOTE_USERNAME }}
-          password: ${{ secrets.REMOTE_PASSWORD }}
-          port: ${{ secrets.REMOTE_PORT }}
+          key: ${{ secrets.REMOTE_SSH_KEY }}
+          port: ${{ secrets.REMOTE_PORT || 22 }}
+          envs: DEPLOY_ENV_FILE,DEPLOY_ENV_PROD_FILE,REMOTE_WORKDIR
+          command_timeout: 15m
+          script_stop: true
           script: |
-            cd ${{ secrets.REMOTE_WORKDIR }}
+            cd "$REMOTE_WORKDIR"
+            git fetch origin main
             git reset --hard origin/main
-            git pull
-            echo "${{ secrets.DEPLOY_ENV_FILE }}" > .env
+            printf '%s\n' "$DEPLOY_ENV_FILE" > .env
             # DEPLOY_ENV_PROD_FILE 必须包含各自独立、至少 32 位的 JWT_SECRET 与 REFRESH_TOKEN_SECRET。
             # 应用会拒绝使用空值、过短值或已知占位密钥启动。
-            echo "${{ secrets.DEPLOY_ENV_PROD_FILE }}" > .env.production
-            # 在服务器本地构建镜像并以容器运行（镜像入口会先执行迁移），不再依赖宿主机的 Node / pm2
+            printf '%s\n' "$DEPLOY_ENV_PROD_FILE" > .env.production
+            # 在服务器本地构建镜像并以容器运行（镜像入口会先执行迁移）。
+            # 上传目录 ./__data/upload 与 ./logs 由 docker-compose.prod.yml 以 volume 方式挂载，重建容器不会丢失。
             docker build -t buqiyuan/nest-admin-server:stable .
             docker compose -f docker-compose.prod.yml --env-file .env --env-file .env.production up -d --pull never
+            docker image prune -f
+            # 等待健康检查通过，失败则输出日志并让部署失败
+            for i in $(seq 1 30); do
+              status=$(docker inspect -f '{{.State.Health.Status}}' nest-admin-server 2>/dev/null || echo unknown)
+              echo "health: $status"
+              [ "$status" = healthy ] && exit 0
+              sleep 5
+            done
+            docker logs --tail 80 nest-admin-server
+            exit 1
