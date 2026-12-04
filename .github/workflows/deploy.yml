@@ -1,30 +1,116 @@
 name: Deploy
 
+# 后端自动部署：main 分支上后端相关文件变更后，SSH 到 VPS，拉取最新代码、构建镜像并用 docker compose 重启。
+# 服务器使用仓库根目录的 docker-compose.yml（web + mysql + redis + server）。
 on:
-  workflow_run:
-    workflows: [Sync To Gitee]
-    types:
-      - completed
+  push:
+    branches: [main]
+    paths:
+      - src/**
+      - deploy/**
+      - Dockerfile
+      - docker-compose.prod.yml
+      - package.json
+      - pnpm-lock.yaml
+      - .github/workflows/deploy.yml
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-backend
+  cancel-in-progress: false
+
+permissions:
+  contents: read
 
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
+      - name: Check deploy secrets
+        env:
+          REMOTE_HOST: ${{ secrets.REMOTE_HOST }}
+          REMOTE_USERNAME: ${{ secrets.REMOTE_USERNAME }}
+          REMOTE_SSH_KEY: ${{ secrets.REMOTE_SSH_KEY }}
+          REMOTE_WORKDIR: ${{ secrets.REMOTE_WORKDIR }}
+        run: |
+          for v in REMOTE_HOST REMOTE_USERNAME REMOTE_SSH_KEY REMOTE_WORKDIR; do
+            if [ -z "${!v}" ]; then
+              echo "::error::缺少仓库 Secret: $v"
+              missing=1
+            fi
+          done
+          [ -z "$missing" ]
+
       - name: Deploy to remote server
-        uses: appleboy/ssh-action@master
+        uses: appleboy/ssh-action@v1.2.5
+        env:
+          DEPLOY_ENV_FILE: ${{ secrets.DEPLOY_ENV_FILE }}
+          DEPLOY_ENV_PROD_FILE: ${{ secrets.DEPLOY_ENV_PROD_FILE }}
+          REMOTE_WORKDIR: ${{ secrets.REMOTE_WORKDIR }}
         with:
           host: ${{ secrets.REMOTE_HOST }}
           username: ${{ secrets.REMOTE_USERNAME }}
-          password: ${{ secrets.REMOTE_PASSWORD }}
-          port: ${{ secrets.REMOTE_PORT }}
+          key: ${{ secrets.REMOTE_SSH_KEY }}
+          port: ${{ secrets.REMOTE_PORT || 22 }}
+          envs: DEPLOY_ENV_FILE,DEPLOY_ENV_PROD_FILE,REMOTE_WORKDIR
+          command_timeout: 15m
           script: |
-            cd ${{ secrets.REMOTE_WORKDIR }}
+            set -euo pipefail
+            cd "$REMOTE_WORKDIR"
+            ts=$(date +%Y%m%d-%H%M%S)
+
+            # 1. 部署前备份服务器上现有的环境文件，只保留最近 10 份
+            backup="$HOME/nest-admin-env-backup-$ts"
+            mkdir -p "$backup" && chmod 700 "$backup"
+            cp -a .env .env.production "$backup"/ 2>/dev/null || true
+            ls -dt "$HOME"/nest-admin-env-backup-* 2>/dev/null | tail -n +11 | xargs -r rm -rf
+
+            # 2. 更新代码。服务器上对 deploy/web/default.conf 等已跟踪文件的本地修改（如 nginx CORS 配置）会先 stash，
+            #    更新后再还原；若与上游冲突则回滚到更新前的提交并让本次部署失败，不会破坏线上环境。
+            old_head=$(git rev-parse HEAD)
+            git fetch origin main
+            stashed=0
+            # .env 在仓库中有跟踪版本，下面会用 Secret 重写，这里先还原以免被当作本地修改 stash
+            git checkout -- .env 2>/dev/null || true
+            if ! git diff --quiet HEAD; then
+              git stash push -m "deploy-$ts"
+              stashed=1
+            fi
             git reset --hard origin/main
-            git pull
-            echo "${{ secrets.DEPLOY_ENV_FILE }}" > .env
+            if [ "$stashed" = 1 ] && ! git stash pop; then
+              echo "::error::服务器本地修改与最新代码冲突，已回滚到 $old_head"
+              git reset --hard "$old_head"
+              git stash pop || true
+              exit 1
+            fi
+
+            # 3. 写入环境文件（来自仓库 Secrets）
+            printf '%s\n' "$DEPLOY_ENV_FILE" > .env
             # DEPLOY_ENV_PROD_FILE 必须包含各自独立、至少 32 位的 JWT_SECRET 与 REFRESH_TOKEN_SECRET。
             # 应用会拒绝使用空值、过短值或已知占位密钥启动。
-            echo "${{ secrets.DEPLOY_ENV_PROD_FILE }}" > .env.production
-            # 在服务器本地构建镜像并以容器运行（镜像入口会先执行迁移），不再依赖宿主机的 Node / pm2
-            docker build -t buqiyuan/nest-admin-server:stable .
-            docker compose -f docker-compose.prod.yml --env-file .env --env-file .env.production up -d --pull never
+            printf '%s\n' "$DEPLOY_ENV_PROD_FILE" > .env.production
+            chmod 600 .env.production
+
+            # 4. 构建并重启整套服务（docker-compose.yml：web / mysql / redis / server）。
+            #    数据库与上传文件都在宿主机目录（./__data/mysql、./__data/upload），重建容器不会丢失。
+            docker tag buqiyuan/nest-admin-server:stable buqiyuan/nest-admin-server:previous 2>/dev/null || true
+            compose="docker compose --env-file .env --env-file .env.production"
+            $compose up -d --build --remove-orphans
+            docker exec nest-admin-web nginx -s reload || true
+
+            # 5. 等待后端健康检查通过；失败则回滚到上一个镜像
+            for i in $(seq 1 48); do
+              status=$(docker inspect -f '{{.State.Health.Status}}' nest-admin-server 2>/dev/null || echo unknown)
+              echo "health: $status"
+              if [ "$status" = healthy ]; then
+                docker image prune -f
+                exit 0
+              fi
+              sleep 5
+            done
+            docker logs --tail 80 nest-admin-server || true
+            echo "::error::健康检查未通过，回滚到上一个镜像"
+            docker tag buqiyuan/nest-admin-server:previous buqiyuan/nest-admin-server:stable
+            $compose up -d --no-build --no-deps nest-admin-server
+            exit 1
