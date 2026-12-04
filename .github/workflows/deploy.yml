@@ -1,7 +1,7 @@
 name: Deploy
 
 # 后端自动部署：main 分支上后端相关文件变更后，SSH 到 VPS，拉取最新代码、构建镜像并用 docker compose 重启。
-# 不再依赖 "Sync To Gitee" 工作流（它失败/被跳过也会触发部署），也支持手动触发。
+# 服务器使用仓库根目录的 docker-compose.yml（web + mysql + redis + server）。
 on:
   push:
     branches: [main]
@@ -57,24 +57,59 @@ jobs:
           command_timeout: 15m
           script_stop: true
           script: |
+            set -euo pipefail
             cd "$REMOTE_WORKDIR"
+            ts=$(date +%Y%m%d-%H%M%S)
+
+            # 1. 部署前备份服务器上现有的环境文件，只保留最近 10 份
+            backup="$HOME/nest-admin-env-backup-$ts"
+            mkdir -p "$backup" && chmod 700 "$backup"
+            cp -a .env .env.production "$backup"/ 2>/dev/null || true
+            ls -dt "$HOME"/nest-admin-env-backup-* 2>/dev/null | tail -n +11 | xargs -r rm -rf
+
+            # 2. 更新代码。服务器上对 deploy/web/default.conf 等已跟踪文件的本地修改（如 nginx CORS 配置）会先 stash，
+            #    更新后再还原；若与上游冲突则回滚到更新前的提交并让本次部署失败，不会破坏线上环境。
+            old_head=$(git rev-parse HEAD)
             git fetch origin main
+            stashed=0
+            if ! git diff --quiet HEAD; then
+              git stash push -m "deploy-$ts"
+              stashed=1
+            fi
             git reset --hard origin/main
+            if [ "$stashed" = 1 ] && ! git stash pop; then
+              echo "::error::服务器本地修改与最新代码冲突，已回滚到 $old_head"
+              git reset --hard "$old_head"
+              git stash pop || true
+              exit 1
+            fi
+
+            # 3. 写入环境文件（来自仓库 Secrets）
             printf '%s\n' "$DEPLOY_ENV_FILE" > .env
             # DEPLOY_ENV_PROD_FILE 必须包含各自独立、至少 32 位的 JWT_SECRET 与 REFRESH_TOKEN_SECRET。
             # 应用会拒绝使用空值、过短值或已知占位密钥启动。
             printf '%s\n' "$DEPLOY_ENV_PROD_FILE" > .env.production
-            # 在服务器本地构建镜像并以容器运行（镜像入口会先执行迁移）。
-            # 上传目录 ./__data/upload 与 ./logs 由 docker-compose.prod.yml 以 volume 方式挂载，重建容器不会丢失。
-            docker build -t buqiyuan/nest-admin-server:stable .
-            docker compose -f docker-compose.prod.yml --env-file .env --env-file .env.production up -d --pull never
-            docker image prune -f
-            # 等待健康检查通过，失败则输出日志并让部署失败
-            for i in $(seq 1 30); do
+            chmod 600 .env.production
+
+            # 4. 构建并重启整套服务（docker-compose.yml：web / mysql / redis / server）。
+            #    数据库与上传文件都在宿主机目录（./__data/mysql、./__data/upload），重建容器不会丢失。
+            docker tag buqiyuan/nest-admin-server:stable buqiyuan/nest-admin-server:previous 2>/dev/null || true
+            compose="docker compose --env-file .env --env-file .env.production"
+            $compose up -d --build --remove-orphans
+            docker exec nest-admin-web nginx -s reload || true
+
+            # 5. 等待后端健康检查通过；失败则回滚到上一个镜像
+            for i in $(seq 1 48); do
               status=$(docker inspect -f '{{.State.Health.Status}}' nest-admin-server 2>/dev/null || echo unknown)
               echo "health: $status"
-              [ "$status" = healthy ] && exit 0
+              if [ "$status" = healthy ]; then
+                docker image prune -f
+                exit 0
+              fi
               sleep 5
             done
-            docker logs --tail 80 nest-admin-server
+            docker logs --tail 80 nest-admin-server || true
+            echo "::error::健康检查未通过，回滚到上一个镜像"
+            docker tag buqiyuan/nest-admin-server:previous buqiyuan/nest-admin-server:stable
+            $compose up -d --no-build --no-deps nest-admin-server
             exit 1
