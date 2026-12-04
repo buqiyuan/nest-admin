@@ -55,7 +55,6 @@ jobs:
           port: ${{ secrets.REMOTE_PORT || 22 }}
           envs: DEPLOY_ENV_FILE,DEPLOY_ENV_PROD_FILE,REMOTE_WORKDIR
           command_timeout: 15m
-          script_stop: true
           script: |
             set -euo pipefail
             cd "$REMOTE_WORKDIR"
@@ -72,6 +71,8 @@ jobs:
             old_head=$(git rev-parse HEAD)
             git fetch origin main
             stashed=0
+            # .env 在仓库中有跟踪版本，下面会用 Secret 重写，这里先还原以免被当作本地修改 stash
+            git checkout -- .env 2>/dev/null || true
             if ! git diff --quiet HEAD; then
               git stash push -m "deploy-$ts"
               stashed=1
