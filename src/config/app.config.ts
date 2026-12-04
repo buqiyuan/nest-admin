@@ -51,10 +51,17 @@ export const AppConfig = registerAs(appRegToken, () => {
 
 export type IAppConfig = ConfigType<typeof AppConfig>
 
-/** 无需登录即可访问的路由（含全局前缀） */
+/**
+ * 无需登录即可访问的路由（含全局前缀）。
+ * 刷新令牌与登录一样放行：访问令牌过期后仍要能换新令牌，演示模式也不能把这次 POST 当成写操作拦下。
+ */
 export function getRouterWhiteList(globalPrefix: string): string[] {
   const prefix = globalPrefix
     ? `/${globalPrefix}`
     : ''
-  return [`${prefix}/auth/captcha/img`, `${prefix}/auth/login`]
+  return [
+    `${prefix}/auth/captcha/img`,
+    `${prefix}/auth/login`,
+    `${prefix}/auth/refresh`,
+  ]
 }

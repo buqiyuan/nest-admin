@@ -14,6 +14,7 @@ import { LoginLogService } from '../system/log/services/login-log.service'
 import { MenuService } from '../system/menu/menu.service'
 import { RoleService } from '../system/role/role.service'
 
+import { LoginToken } from './models/auth.model'
 import { TokenService } from './services/token.service'
 
 @Injectable()
@@ -30,14 +31,15 @@ export class AuthService {
   ) {}
 
   /**
-   * 账号密码登录，返回访问令牌
+   * 账号密码登录，返回访问令牌和刷新令牌。
+   * 刷新令牌交给客户端保存，访问令牌过期后用它换新的一对，不必重新输密码。
    */
   async login(
     username: string,
     password: string,
     ip: string,
     ua: string,
-  ): Promise<string> {
+  ): Promise<LoginToken> {
     const user = await this.userService.findUserByUserName(username)
     if (!user) {
       // 用户不存在时同样计算一次哈希，避免通过响应耗时探测用户名是否存在
@@ -57,7 +59,28 @@ export class AuthService {
     await this.refreshPermissionsCache(user.id)
     await this.loginLogService.create(user.id, ip, ua)
 
-    return token.accessToken
+    return {
+      token: token.accessToken,
+      refreshToken: token.refreshToken,
+    }
+  }
+
+  /**
+   * 用 refreshToken 轮换令牌。调用方不需要持有仍有效的 access token。
+   * 新的访问令牌写回「最新会话」，否则单端登录会把刚换到的令牌当成异地登录。
+   */
+  async refresh(refreshToken: string): Promise<LoginToken> {
+    const rotated = await this.tokenService.refreshByRefreshToken(refreshToken)
+    await this.redis.set(
+      genAuthTokenKey(rotated.uid),
+      rotated.accessToken,
+      'EX',
+      this.securityConfig.jwtExpire,
+    )
+    return {
+      token: rotated.accessToken,
+      refreshToken: rotated.refreshToken,
+    }
   }
 
   /**
