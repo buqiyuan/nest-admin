@@ -35,7 +35,10 @@ export class UserController {
 
   @Get()
   @ApiOperation({ summary: '获取用户列表' })
-  @ApiResult({ type: [UserEntity], isPage: true })
+  @ApiResult({
+    type: [UserEntity],
+    isPage: true,
+  })
   @Perm(permissions.LIST)
   async list(@Query() dto: UserQueryDto) {
     return this.userService.list(dto)
@@ -65,7 +68,16 @@ export class UserController {
 
   @Delete(':id')
   @ApiOperation({ summary: '删除用户' })
-  @ApiParam({ name: 'id', type: String, schema: { oneOf: [{ type: 'string' }, { type: 'number' }] } })
+  @ApiParam({
+    name: 'id',
+    type: String,
+    schema: {
+      oneOf: [
+        { type: 'string' },
+        { type: 'number' },
+      ],
+    },
+  })
   @Perm(permissions.DELETE)
   async delete(@Param('id', new ParseArrayPipe({ items: Number, separator: ',' })) ids: number[]): Promise<void> {
     await this.userService.delete(ids)

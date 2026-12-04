@@ -19,7 +19,9 @@ export function list2Tree<T extends ListNode[]>(
       const children = list2Tree(items, item.id)
       return {
         ...item,
-        ...(children.length ? { children } : null),
+        ...(children.length
+          ? { children }
+          : null),
       }
     })
 }

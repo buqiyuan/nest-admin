@@ -29,7 +29,10 @@ export class DictTypeController {
 
   @Get()
   @ApiOperation({ summary: '获取字典类型列表' })
-  @ApiResult({ type: [DictTypeEntity], isPage: true })
+  @ApiResult({
+    type: [DictTypeEntity],
+    isPage: true,
+  })
   @Perm(permissions.LIST)
   async list(@Query() dto: DictTypeQueryDto): Promise<Pagination<DictTypeEntity>> {
     return this.dictTypeService.page(dto)
@@ -37,7 +40,9 @@ export class DictTypeController {
 
   @Get('select-options')
   @ApiOperation({ summary: '一次性获取所有的字典类型(不分页)' })
-  @ApiResult({ type: [DictTypeEntity] })
+  @ApiResult({
+    type: [DictTypeEntity],
+  })
   @Perm(permissions.LIST)
   async getAll(): Promise<DictTypeEntity[]> {
     return this.dictTypeService.getAll()

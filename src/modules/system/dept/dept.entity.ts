@@ -1,9 +1,10 @@
+import type { Relation } from 'typeorm'
 import { ApiHideProperty, ApiProperty } from '@nestjs/swagger'
 import {
   Column,
   Entity,
   OneToMany,
-  Relation,
+
   Tree,
   TreeChildren,
   TreeParent,

@@ -1,13 +1,10 @@
+import type { RepeatOptions } from 'bullmq'
+
 import { TaskType } from './constant'
 
-/** Bull 用第一个字符串参数当 job name。业务数据不能放在这个位置。 */
 export const SYS_TASK_JOB_NAME = 'sys-task'
 
-/**
- * 保留最近若干条完成/失败记录。
- * `removeOnComplete: true` 在 Bull 里是保留 0 条，完成时立刻删掉 job hash，
- * 和 repeatable 的下一次延迟任务抢同一轮清理。
- */
+/** 保留最近若干条完成/失败记录，便于在 Redis 中排查；`true` 会立即删除，`false` 会无限堆积 */
 export const TASK_JOB_KEEP = 100
 
 export interface TaskScheduleSource {
@@ -22,59 +19,39 @@ export interface TaskScheduleSource {
   data?: string | null
 }
 
-export interface TaskRepeatOptions {
-  jobId: string
-  cron?: string
-  every?: number
-  startDate?: number
-  endDate?: number
-  limit?: number
-}
-
 export interface TaskJobPayload {
   id: number
   service: string
   args: string | null
 }
 
-export interface StoredJobOpts {
-  name: string
-  jobId: string
-  repeat: TaskRepeatOptions
-}
+export type TaskRepeatOptions = Pick<RepeatOptions, 'pattern' | 'every' | 'startDate' | 'endDate' | 'limit'>
 
-export interface RepeatJobAdd {
-  name: string
-  data: TaskJobPayload
-  opts: {
-    jobId: string
-    repeat: TaskRepeatOptions
-    removeOnComplete: number
-    removeOnFail: number
+export interface TaskSchedule {
+  schedulerId: string
+  repeat: TaskRepeatOptions
+  template: {
+    name: string
+    data: TaskJobPayload
+    opts: { removeOnComplete: number, removeOnFail: number }
   }
 }
 
-/**
- * Bull 的自增 job id 是纯数字。自定义 id 若也是纯数字，会和自增 id 撞 key；
- * id 里的 `:` 会被 repeat key 按段拆开，`getRepeatableJobs()` 读出来的 id 就错了。
- */
-export function repeatableJobId(taskId: number): string {
+/** BullMQ 的自定义 id 不能是纯数字（会与自增 id 冲突），也不能包含 `:` */
+export function buildSchedulerId(taskId: number): string {
   if (!Number.isInteger(taskId) || taskId <= 0)
     throw new TypeError(`invalid task id: ${taskId}`)
 
   return `task-${taskId}`
 }
 
-/** 新 id，以及升级前用数字 task.id 注册的 repeatable。 */
-export function repeatableIdsForTask(taskId: number): string[] {
-  return [repeatableJobId(taskId), String(taskId)]
-}
-
 export function toEpoch(value: Date | string | null | undefined): number | undefined {
   if (value == null || value === '')
     return undefined
 
-  const date = value instanceof Date ? value : new Date(value)
+  const date = value instanceof Date
+    ? value
+    : new Date(value)
   const ms = date.getTime()
   if (Number.isNaN(ms))
     throw new TypeError(`invalid date: ${String(value)}`)
@@ -83,7 +60,7 @@ export function toEpoch(value: Date | string | null | undefined): number | undef
 }
 
 export function buildRepeatOptions(task: TaskScheduleSource): TaskRepeatOptions {
-  const repeat: TaskRepeatOptions = { jobId: repeatableJobId(task.id) }
+  const repeat: TaskRepeatOptions = {}
 
   if (task.type === TaskType.Interval) {
     const every = Number(task.every)
@@ -97,7 +74,7 @@ export function buildRepeatOptions(task: TaskScheduleSource): TaskRepeatOptions 
     if (!cron)
       throw new TypeError('cron expression is empty')
 
-    repeat.cron = cron
+    repeat.pattern = cron
   }
 
   const startDate = toEpoch(task.startTime)
@@ -110,7 +87,7 @@ export function buildRepeatOptions(task: TaskScheduleSource): TaskRepeatOptions 
   if (endDate != null)
     repeat.endDate = endDate
 
-  // limit 为 0 或负数表示不限制。传 0 给 Bull 时，第一次计数就会超过上限，任务永远不会再调度。
+  // limit 为 0 或负数表示不限制次数，不能原样传给 BullMQ，否则第一次就达到上限
   if (task.limit != null && task.limit > 0)
     repeat.limit = task.limit
 
@@ -125,36 +102,21 @@ export function buildJobPayload(task: Pick<TaskScheduleSource, 'id' | 'service' 
   }
 }
 
-export function buildRepeatJobAdd(task: TaskScheduleSource): RepeatJobAdd {
-  const repeat = buildRepeatOptions(task)
+export function buildTaskSchedule(task: TaskScheduleSource): TaskSchedule {
   return {
-    name: SYS_TASK_JOB_NAME,
-    data: buildJobPayload(task),
-    opts: {
-      jobId: repeat.jobId,
-      repeat,
-      removeOnComplete: TASK_JOB_KEEP,
-      removeOnFail: TASK_JOB_KEEP,
+    schedulerId: buildSchedulerId(task.id),
+    repeat: buildRepeatOptions(task),
+    template: {
+      name: SYS_TASK_JOB_NAME,
+      data: buildJobPayload(task),
+      opts: { removeOnComplete: TASK_JOB_KEEP, removeOnFail: TASK_JOB_KEEP },
     },
   }
 }
 
-export function buildOnceJobId(taskId: number, now = Date.now()): string {
-  return `once-${taskId}-${now}`
-}
-
-export function buildStoredJobOpts(repeat: TaskRepeatOptions): string {
-  const stored: StoredJobOpts = {
-    name: SYS_TASK_JOB_NAME,
-    jobId: repeat.jobId,
-    repeat,
-  }
-  return JSON.stringify(stored)
-}
-
 /**
- * 只在执行次数用尽或结束时间已到时停掉调度。
- * `next < now` 只说明这一拍已经到期，或者上一轮跑得比间隔更久，不能当成调度结束。
+ * 只在执行次数用尽或结束时间已到时停用任务。
+ * 不能用 `next < now` 判断：间隔任务只要某一轮比 every 慢，下一拍的时间就已经落在过去。
  */
 export function shouldRetireRepeatableTask(
   task: { limit?: number | null, endTime?: Date | string | null },

@@ -1,6 +1,5 @@
 import type { ExecutionContext } from '@nestjs/common'
-
-import type { FastifyRequest } from 'fastify'
+import type { NodeRequest } from '@nestjs/platform-node'
 import { createParamDecorator } from '@nestjs/common'
 
 import { getIp } from '~/utils/ip.util'
@@ -9,14 +8,14 @@ import { getIp } from '~/utils/ip.util'
  * 快速获取IP
  */
 export const Ip = createParamDecorator((_, context: ExecutionContext) => {
-  const request = context.switchToHttp().getRequest<FastifyRequest>()
+  const request = context.switchToHttp().getRequest<NodeRequest>()
   return getIp(request)
 })
 
 /**
- * 快速获取request path，并不包括url params
+ * 获取当前命中的路由模板（如 /api/users/:id），不包含实际参数值
  */
 export const Uri = createParamDecorator((_, context: ExecutionContext) => {
-  const request = context.switchToHttp().getRequest<FastifyRequest>()
-  return request.routeOptions?.url;
+  const request = context.switchToHttp().getRequest<NodeRequest>()
+  return request.route?.path
 })

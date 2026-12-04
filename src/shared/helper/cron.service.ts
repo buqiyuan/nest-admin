@@ -1,48 +1,43 @@
-import { Injectable, Logger } from '@nestjs/common'
-import { ConfigService } from '@nestjs/config'
-import { CronExpression } from '@nestjs/schedule'
-import dayjs from 'dayjs'
-
+import { InjectQueue, Processor, WorkerHost } from '@nestjs/bullmq'
+import { Logger, OnApplicationBootstrap } from '@nestjs/common'
+import { Job, Queue } from 'bullmq'
 import { LessThan } from 'typeorm'
 
-import { CronOnce } from '~/common/decorators/cron-once.decorator'
-import { ConfigKeyPaths } from '~/config'
 import { AccessTokenEntity } from '~/modules/auth/entities/access-token.entity'
 
-@Injectable()
-export class CronService {
-  private logger: Logger = new Logger(CronService.name)
-  constructor(
-    private readonly configService: ConfigService<ConfigKeyPaths>,
-  ) {}
+export const SYSTEM_CRON_QUEUE = 'system-cron'
 
-  @CronOnce(CronExpression.EVERY_DAY_AT_MIDNIGHT)
-  async deleteExpiredJWT() {
-    this.logger.log('--> 开始扫表，清除过期的 token')
+const PURGE_EXPIRED_TOKENS = 'purge-expired-tokens'
 
-    const expiredTokens = await AccessTokenEntity.find({
-      where: {
-        expired_at: LessThan(new Date()),
-      },
+/**
+ * 系统内置的定时维护任务。调度器存放在 Redis 中，多实例部署时同一时刻只会有一个 worker 执行。
+ */
+@Processor(SYSTEM_CRON_QUEUE)
+export class CronService extends WorkerHost implements OnApplicationBootstrap {
+  private logger = new Logger(CronService.name)
+
+  constructor(@InjectQueue(SYSTEM_CRON_QUEUE) private readonly queue: Queue) {
+    super()
+  }
+
+  async onApplicationBootstrap() {
+    // 每天 0 点（服务器时区）清理过期令牌
+    await this.queue.upsertJobScheduler(PURGE_EXPIRED_TOKENS, { pattern: '0 0 * * *' }, {
+      name: PURGE_EXPIRED_TOKENS,
+      opts: { removeOnComplete: 10, removeOnFail: 50 },
     })
+  }
 
-    let deleteCount = 0
-    await Promise.all(
-      expiredTokens.map(async (token) => {
-        const { value, created_at } = token
+  async process(job: Job): Promise<void> {
+    if (job.name === PURGE_EXPIRED_TOKENS)
+      await this.deleteExpiredJWT()
+  }
 
-        await AccessTokenEntity.remove(token)
-
-        this.logger.debug(
-          `--> 删除过期的 token：${value}, 签发于 ${dayjs(created_at).format(
-            'YYYY-MM-DD H:mm:ss',
-          )}`,
-        )
-
-        deleteCount += 1
-      }),
-    )
-
-    this.logger.log(`--> 删除了 ${deleteCount} 个过期的 token`)
+  async deleteExpiredJWT() {
+    // 刷新令牌通过外键 ON DELETE CASCADE 一并删除
+    const { affected } = await AccessTokenEntity.delete({
+      expired_at: LessThan(new Date()),
+    })
+    this.logger.log(`删除了 ${affected ?? 0} 个过期的 token`)
   }
 }

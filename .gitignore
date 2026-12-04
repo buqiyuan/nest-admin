@@ -2,6 +2,7 @@ node_modules
 .DS_Store
 dist
 *-dist
+*.tsbuildinfo
 .cache
 .history
 .vercel/
@@ -75,4 +76,3 @@ out
 __data
 
 public/upload
-types/env.d.ts

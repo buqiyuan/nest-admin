@@ -6,6 +6,8 @@ import {
   IsMobilePhone,
   IsOptional,
   IsString,
+  Max,
+  Min,
 } from 'class-validator'
 
 export class ImageCaptchaDto {
@@ -16,16 +18,20 @@ export class ImageCaptchaDto {
   })
   @Type(() => Number)
   @IsInt()
+  @Min(40)
+  @Max(400)
   @IsOptional()
   readonly width: number = 100
 
   @ApiProperty({
     required: false,
     default: 50,
-    description: '验证码宽度',
+    description: '验证码高度',
   })
   @Type(() => Number)
   @IsInt()
+  @Min(20)
+  @Max(200)
   @IsOptional()
   readonly height: number = 50
 }

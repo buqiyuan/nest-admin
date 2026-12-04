@@ -1,66 +1,62 @@
-import type { FastifyRequest } from 'fastify'
 import type { IncomingMessage } from 'node:http'
-/**
- * @module utils/ip
- * @description IP utility functions
- */
-import axios from 'axios'
+import { isIPv4 } from 'node:net'
 
-/* 判断IP是不是内网 */
-function isLAN(ip: string) {
-  ip.toLowerCase()
-  if (ip === 'localhost')
-    return true
-  let a_ip = 0
-  if (ip === '')
-    return false
-  const aNum = ip.split('.')
-  if (aNum.length !== 4)
-    return false
-  a_ip += Number.parseInt(aNum[0]) << 24
-  a_ip += Number.parseInt(aNum[1]) << 16
-  a_ip += Number.parseInt(aNum[2]) << 8
-  a_ip += Number.parseInt(aNum[3]) << 0
-  a_ip = (a_ip >> 16) & 0xFFFF
-  return (
-    a_ip >> 8 === 0x7F
-    || a_ip >> 8 === 0xA
-    || a_ip === 0xC0A8
-    || (a_ip >= 0xAC10 && a_ip <= 0xAC1F)
-  )
+/** IPv4-mapped IPv6 地址（::ffff:127.0.0.1）还原成 IPv4 */
+function normalizeIp(ip: string) {
+  return ip.startsWith('::ffff:')
+    ? ip.slice(7)
+    : ip
 }
 
-export function getIp(request: FastifyRequest | IncomingMessage) {
-  const req = request as any
+/** 判断是否为本机或内网地址 */
+function isLAN(ip: string) {
+  if (ip === 'localhost' || ip === '::1')
+    return true
+  if (!isIPv4(ip))
+    return false
 
-  let ip: string
-    = request.headers['x-forwarded-for']
-    || request.headers['X-Forwarded-For']
-    || request.headers['X-Real-IP']
-    || request.headers['x-real-ip']
-    || req?.ip
-    || req?.raw?.connection?.remoteAddress
-    || req?.raw?.socket?.remoteAddress
-    || undefined
-  if (ip && ip.split(',').length > 0)
-    ip = ip.split(',')[0]
+  const [a, b] = ip.split('.').map(Number)
+  return a === 127
+    || a === 10
+    || (a === 192 && b === 168)
+    || (a === 172 && b >= 16 && b <= 31)
+}
+
+/**
+ * 获取客户端 IP。HTTP 请求由 NodeAdapter（trustProxy）解析 X-Forwarded-For 得到 req.ip；
+ * 其它来源（如 socket.io 握手请求）按代理头 → socket 地址的顺序兜底。
+ */
+export function getIp(request: IncomingMessage & { ip?: string }): string | undefined {
+  const forwarded = request.headers['x-forwarded-for']
+  const realIp = request.headers['x-real-ip']
+  const ip = request.ip
+    ?? (Array.isArray(forwarded)
+      ? forwarded[0]
+      : forwarded)?.split(',')[0]?.trim()
+    ?? (Array.isArray(realIp)
+      ? realIp[0]
+      : realIp)
+    ?? request.socket?.remoteAddress
 
   return ip
+    ? normalizeIp(ip)
+    : undefined
 }
 
+/** 根据 IP 查询归属地（第三方接口，失败时返回固定文案，不影响主流程） */
 export async function getIpAddress(ip: string) {
-  if (isLAN(ip))
+  if (isLAN(normalizeIp(ip)))
     return '内网IP'
   try {
-    let { data } = await axios.get(
-      `https://whois.pconline.com.cn/ipJson.jsp?ip=${ip}&json=true`,
-      { responseType: 'arraybuffer' },
-    )
-    data = new TextDecoder('gbk').decode(data)
-    data = JSON.parse(data)
+    const response = await fetch(`https://whois.pconline.com.cn/ipJson.jsp?ip=${encodeURIComponent(ip)}&json=true`, {
+      signal: AbortSignal.timeout(3000),
+    })
+    // 该接口返回 GBK 编码
+    const text = new TextDecoder('gbk').decode(await response.arrayBuffer())
+    const data = JSON.parse(text) as { addr: string }
     return data.addr.trim().split(' ').at(0)
   }
-  catch (error) {
+  catch {
     return '第三方接口请求失败'
   }
 }

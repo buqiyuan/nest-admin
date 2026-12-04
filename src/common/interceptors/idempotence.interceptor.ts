@@ -1,26 +1,27 @@
-import type {
+import type { NodeRequest } from '@nestjs/platform-node'
+import {
   CallHandler,
+  ConflictException,
   ExecutionContext,
+  Injectable,
   NestInterceptor,
 } from '@nestjs/common'
-
-import type { FastifyRequest } from 'fastify'
-import {
-  ConflictException,
-  Injectable,
-  SetMetadata,
-} from '@nestjs/common'
 import { Reflector } from '@nestjs/core'
-import { catchError, tap } from 'rxjs'
+import Redis from 'ioredis'
+import { catchError, from, mergeMap } from 'rxjs'
 
-import { CacheService } from '~/shared/redis/cache.service'
+import { InjectRedis } from '~/common/decorators/inject-redis.decorator'
 import { hashString } from '~/utils'
 import { getIp } from '~/utils/ip.util'
 import { getRedisKey } from '~/utils/redis.util'
 
-import { HTTP_IDEMPOTENCE_KEY, HTTP_IDEMPOTENCE_OPTIONS } from '../decorators/idempotence.decorator'
+import { HTTP_IDEMPOTENCE_OPTIONS } from '../decorators/idempotence.decorator'
 
 const IdempotenceHeaderKey = 'x-idempotence'
+
+/** Redis 中记录的处理状态 */
+const PENDING = '0'
+const DONE = '1'
 
 export interface IdempotenceOption {
   errorMessage?: string
@@ -29,10 +30,10 @@ export interface IdempotenceOption {
   /**
    * 如果重复请求的话，手动处理异常
    */
-  handler?: (req: FastifyRequest) => any
+  handler?: (req: NodeRequest) => any
 
   /**
-   * 记录重复请求的时间
+   * 记录重复请求的时间（秒）
    * @default 60
    */
   expired?: number
@@ -40,7 +41,7 @@ export interface IdempotenceOption {
   /**
    * 如果 header 没有幂等 key，根据 request 生成 key，如何生成这个 key 的方法
    */
-  generateKey?: (req: FastifyRequest) => string
+  generateKey?: (req: NodeRequest) => string
 
   /**
    * 仅读取 header 的 key，不自动生成
@@ -53,23 +54,14 @@ export interface IdempotenceOption {
 export class IdempotenceInterceptor implements NestInterceptor {
   constructor(
     private readonly reflector: Reflector,
-    private readonly cacheService: CacheService,
+    @InjectRedis() private readonly redis: Redis,
   ) {}
 
   async intercept(context: ExecutionContext, next: CallHandler) {
-    const request = context.switchToHttp().getRequest<FastifyRequest>()
+    const request = context.switchToHttp().getRequest<NodeRequest>()
+    const options = this.reflector.get<IdempotenceOption | undefined>(HTTP_IDEMPOTENCE_OPTIONS, context.getHandler())
 
-    // skip Get 请求
-    if (request.method.toUpperCase() === 'GET')
-      return next.handle()
-
-    const handler = context.getHandler()
-    const options: IdempotenceOption | undefined = this.reflector.get(
-      HTTP_IDEMPOTENCE_OPTIONS,
-      handler,
-    )
-
-    if (!options)
+    if (!options || request.method === 'GET')
       return next.handle()
 
     const {
@@ -79,72 +71,58 @@ export class IdempotenceInterceptor implements NestInterceptor {
       expired = 60,
       disableGenerateKey = false,
     } = options
-    const redis = this.cacheService.getClient()
 
-    const idempotence = request.headers[IdempotenceHeaderKey] as string
-    const key = disableGenerateKey
+    const headerKey = request.headers[IdempotenceHeaderKey] as string | undefined
+    const generatedKey = disableGenerateKey
       ? undefined
-      : options.generateKey
-        ? options.generateKey(request)
-        : this.generateKey(request)
+      : (options.generateKey ?? generateRequestKey)(request)
+    const rawKey = headerKey || generatedKey
+    if (!rawKey)
+      return next.handle()
 
-    const idempotenceKey
-      = !!(idempotence || key) && getRedisKey(`idempotence:${idempotence || key}`)
+    const idempotenceKey = getRedisKey(`idempotence:${rawKey}`)
 
-    SetMetadata(HTTP_IDEMPOTENCE_KEY, idempotenceKey)(handler)
+    // SET NX 原子占位，避免并发的两个相同请求同时通过检查
+    const acquired = await this.redis.set(idempotenceKey, PENDING, 'EX', expired, 'NX')
+    if (!acquired) {
+      if (errorHandler)
+        return from(Promise.resolve(errorHandler(request)))
 
-    if (idempotenceKey) {
-      const resultValue: '0' | '1' | null = (await redis.get(
-        idempotenceKey,
-      )) as any
-      if (resultValue !== null) {
-        if (errorHandler)
-          return await errorHandler(request)
-
-        const message = {
-          1: errorMessage,
-          0: pendingMessage,
-        }[resultValue]
-        throw new ConflictException(message)
-      }
-      else {
-        await redis.set(idempotenceKey, '0', 'EX', expired)
-      }
+      const state = await this.redis.get(idempotenceKey)
+      throw new ConflictException(state === DONE
+        ? errorMessage
+        : pendingMessage)
     }
+
     return next.handle().pipe(
-      tap(async () => {
-        if (idempotenceKey) {
-          await redis.set(idempotenceKey, '1', 'KEEPTTL')
-        }
+      mergeMap(async (data) => {
+        await this.redis.set(idempotenceKey, DONE, 'KEEPTTL')
+        return data
       }),
       catchError(async (err) => {
-        if (idempotenceKey)
-          await redis.del(idempotenceKey)
-
+        await this.redis.del(idempotenceKey)
         throw err
       }),
     )
   }
+}
 
-  private generateKey(req: FastifyRequest) {
-    const { body, params, query = {}, headers, url } = req
+/** 没有 x-idempotence 头时，用请求内容 + 客户端标识生成幂等 key */
+function generateRequestKey(req: NodeRequest) {
+  const { body, params, query, headers, url } = req
+  const payload: Record<string, unknown> = { body, url, params, query }
 
-    const obj = { body, url, params, query } as any
-
-    const uuid = headers['x-uuid']
-    if (uuid) {
-      obj.uuid = uuid
-    }
-    else {
-      const ua = headers['user-agent']
-      const ip = getIp(req)
-
-      if (!ua && !ip)
-        return undefined
-
-      Object.assign(obj, { ua, ip })
-    }
-
-    return hashString(JSON.stringify(obj))
+  const uuid = headers['x-uuid']
+  if (uuid) {
+    payload.uuid = uuid
   }
+  else {
+    const ua = headers['user-agent']
+    const ip = getIp(req)
+    if (!ua && !ip)
+      return undefined
+    Object.assign(payload, { ua, ip })
+  }
+
+  return hashString(JSON.stringify(payload))
 }

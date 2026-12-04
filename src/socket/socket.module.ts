@@ -1,7 +1,6 @@
-import { forwardRef, Module, Provider } from '@nestjs/common'
+import { Module, Provider } from '@nestjs/common'
 
 import { AuthModule } from '../modules/auth/auth.module'
-import { SystemModule } from '../modules/system/system.module'
 
 import { AdminEventsGateway } from './events/admin.gateway'
 import { WebEventsGateway } from './events/web.gateway'
@@ -9,7 +8,7 @@ import { WebEventsGateway } from './events/web.gateway'
 const providers: Provider[] = [AdminEventsGateway, WebEventsGateway]
 
 @Module({
-  imports: [forwardRef(() => SystemModule), AuthModule],
+  imports: [AuthModule],
   providers,
   exports: [...providers],
 })

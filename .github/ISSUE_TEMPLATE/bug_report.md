@@ -10,22 +10,22 @@ about: Create a report to help us improve
 
 ## Bug report（问题描述）
 
-#### Steps to reproduce（问题复现步骤）
+### Steps to reproduce（问题复现步骤）
 <!--
 1. [xxx]
 2. [xxx]
 3. [xxxx]
 -->
 
-#### Screenshot or Gif（截图或动态图）
+### Screenshot or Gif（截图或动态图）
 
-#### Link to minimal reproduction（最小可在线还原demo）
+### Link to minimal reproduction（最小可在线还原demo）
 
 <!--
 Please only use Codepen, JSFiddle, CodeSandbox or a github repo
 -->
 
-#### Other relevant information（格外信息）
+### Other relevant information（格外信息）
 - Your OS:
 - Node.js version:
 - Mysql version:

@@ -1,39 +1,54 @@
 import { ConfigType, registerAs } from '@nestjs/config'
+import { LoggerOptions } from 'typeorm'
+import { MysqlDataSourceOptions } from 'typeorm/driver/mysql/MysqlDataSourceOptions'
+import { z } from 'zod'
 
-import dotenv from 'dotenv'
+import { parseEnv, zEnvBoolean, zEnvInt, zEnvString } from '~/global/env'
 
-import { DataSource, DataSourceOptions } from 'typeorm'
-
-import { env, envBoolean, envNumber } from '~/global/env'
-
-dotenv.config({ path: `.env.${process.env.NODE_ENV}` })
-
-// 当前通过 npm scripts 执行的命令
-const currentScript = process.env.npm_lifecycle_event
-
-const dataSourceOptions: DataSourceOptions = {
-  type: 'mysql',
-  host: env('DB_HOST', '127.0.0.1'),
-  port: envNumber('DB_PORT', 3306),
-  username: env('DB_USERNAME'),
-  password: env('DB_PASSWORD'),
-  database: env('DB_DATABASE'),
-  synchronize: envBoolean('DB_SYNCHRONIZE', false),
-  // 解决通过 pnpm migration:run 初始化数据时，遇到的 SET FOREIGN_KEY_CHECKS = 0; 等语句报错问题, 仅在执行数据迁移操作时设为 true
-  multipleStatements: currentScript === 'typeorm',
-  entities: ['dist/modules/**/*.entity{.ts,.js}'],
-  migrations: ['dist/migrations/*{.ts,.js}'],
-  subscribers: ['dist/modules/**/*.subscriber{.ts,.js}'],
-}
 export const dbRegToken = 'database'
 
-export const DatabaseConfig = registerAs(
-  dbRegToken,
-  (): DataSourceOptions => dataSourceOptions,
-)
+/** DB_LOGGING 支持 true / false / all，或 JSON 数组如 ["error","warn"] */
+function parseLoggerOptions(raw: string): LoggerOptions {
+  const value = raw.trim()
+  if (value === 'all')
+    return 'all'
+  try {
+    const parsed = JSON.parse(value)
+    if (typeof parsed === 'boolean' || Array.isArray(parsed))
+      return parsed
+  }
+  catch {}
+  return ['error']
+}
+
+export const databaseEnvSchema = z.object({
+  DB_HOST: zEnvString('127.0.0.1'),
+  DB_PORT: zEnvInt(3306),
+  DB_USERNAME: zEnvString('root'),
+  DB_PASSWORD: zEnvString(),
+  DB_DATABASE: zEnvString('nest_admin'),
+  DB_SYNCHRONIZE: zEnvBoolean(false),
+  DB_LOGGING: zEnvString('["error"]').transform(parseLoggerOptions),
+})
+
+export function buildDataSourceOptions(source: Record<string, unknown> = process.env): MysqlDataSourceOptions {
+  const env = parseEnv(databaseEnvSchema, source)
+  return {
+    type: 'mysql',
+    host: env.DB_HOST,
+    port: env.DB_PORT,
+    username: env.DB_USERNAME,
+    password: env.DB_PASSWORD,
+    database: env.DB_DATABASE,
+    // 生产环境只允许通过迁移变更表结构，自动同步可能在部署时直接改动线上表
+    synchronize: env.DB_SYNCHRONIZE && source.NODE_ENV !== 'production',
+    logging: env.DB_LOGGING,
+    entities: ['dist/modules/**/*.entity.js'],
+    migrations: ['dist/migrations/*.js'],
+    subscribers: ['dist/modules/**/*.subscriber.js'],
+  }
+}
+
+export const DatabaseConfig = registerAs(dbRegToken, () => buildDataSourceOptions())
 
 export type IDatabaseConfig = ConfigType<typeof DatabaseConfig>
-
-const dataSource = new DataSource(dataSourceOptions)
-
-export default dataSource

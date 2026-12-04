@@ -1,6 +1,8 @@
-import { Global, Module, type Provider } from '@nestjs/common'
+import type { Provider } from '@nestjs/common'
+import { BullModule } from '@nestjs/bullmq'
+import { Global, Module } from '@nestjs/common'
 
-import { CronService } from './cron.service'
+import { CronService, SYSTEM_CRON_QUEUE } from './cron.service'
 import { QQService } from './qq.service'
 
 const providers: Provider[] = [
@@ -10,7 +12,9 @@ const providers: Provider[] = [
 
 @Global()
 @Module({
-  imports: [],
+  imports: [
+    BullModule.registerQueue({ name: SYSTEM_CRON_QUEUE }),
+  ],
   providers,
   exports: providers,
 })

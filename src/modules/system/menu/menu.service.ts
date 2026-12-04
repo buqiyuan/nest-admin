@@ -1,7 +1,6 @@
 import { Injectable } from '@nestjs/common'
 import { InjectRepository } from '@nestjs/typeorm'
 import Redis from 'ioredis'
-import { concat, isEmpty, isNil, uniq } from 'lodash'
 import { In, IsNull, Like, Not, Repository } from 'typeorm'
 
 import { InjectRedis } from '~/common/decorators/inject-redis.decorator'
@@ -14,6 +13,8 @@ import { SseService } from '~/modules/sse/sse.service'
 import { MenuEntity } from '~/modules/system/menu/menu.entity'
 
 import { deleteEmptyChildren, generatorMenu, generatorRouters } from '~/utils'
+import { isEmpty } from '~/utils/is.util'
+import { scanKeys } from '~/utils/redis.util'
 
 import { RoleService } from '../role/role.service'
 
@@ -41,11 +42,21 @@ export class MenuService {
   }: MenuQueryDto): Promise<MenuEntity[]> {
     const menus = await this.menuRepository.find({
       where: {
-        ...(name && { name: Like(`%${name}%`) }),
-        ...(path && { path: Like(`%${path}%`) }),
-        ...(permission && { permission: Like(`%${permission}%`) }),
-        ...(component && { component: Like(`%${component}%`) }),
-        ...(!isNil(status) ? { status } : null),
+        ...(name && {
+          name: Like(`%${name}%`),
+        }),
+        ...(path && {
+          path: Like(`%${path}%`),
+        }),
+        ...(permission && {
+          permission: Like(`%${permission}%`),
+        }),
+        ...(component && {
+          component: Like(`%${component}%`),
+        }),
+        ...(status != null
+          ? { status }
+          : null),
       },
       order: { orderNo: 'ASC' },
     })
@@ -80,7 +91,9 @@ export class MenuService {
       return generatorRouters([])
 
     if (this.roleService.hasAdminRole(roleIds)) {
-      menus = await this.menuRepository.find({ order: { orderNo: 'ASC' } })
+      menus = await this.menuRepository.find({
+        order: { orderNo: 'ASC' },
+      })
     }
     else {
       menus = await this.menuRepository
@@ -123,10 +136,6 @@ export class MenuService {
   async findChildMenus(mid: number): Promise<any> {
     const allMenus: any = []
     const menus = await this.menuRepository.findBy({ parentId: mid })
-    // if (_.isEmpty(menus)) {
-    //   return allMenus;
-    // }
-    // const childMenus: any = [];
     for (const menu of menus) {
       if (menu.type !== 2) {
         // 子目录下是菜单或目录，继续往下级查找
@@ -163,8 +172,7 @@ export class MenuService {
    * 查找节点路由是否存在
    */
   async findRouterExist(path: string): Promise<boolean> {
-    const menus = await this.menuRepository.findOneBy({ path })
-    return !isEmpty(menus)
+    return this.menuRepository.existsBy({ path })
   }
 
   /**
@@ -172,8 +180,7 @@ export class MenuService {
    */
   async getPermissions(uid: number): Promise<string[]> {
     const roleIds = await this.roleService.getRoleIdsByUser(uid)
-    let permission: any[] = []
-    let result: any = null
+    let result: MenuEntity[]
     if (this.roleService.hasAdminRole(roleIds)) {
       result = await this.menuRepository.findBy({
         permission: Not(IsNull()),
@@ -182,7 +189,7 @@ export class MenuService {
     }
     else {
       if (isEmpty(roleIds))
-        return permission
+        return []
 
       result = await this.menuRepository
         .createQueryBuilder('menu')
@@ -192,14 +199,13 @@ export class MenuService {
         .andWhere('menu.permission IS NOT NULL')
         .getMany()
     }
-    if (!isEmpty(result)) {
-      result.forEach((e) => {
-        if (e.permission)
-          permission = concat(permission, e.permission.split(','))
-      })
-      permission = uniq(permission)
-    }
-    return permission
+    // 一个菜单可配置多个以逗号分隔的权限
+    const permissions = result.flatMap(e => e.permission
+      ? e.permission.split(',')
+      : [])
+    return [
+      ...new Set(permissions),
+    ]
   }
 
   /**
@@ -227,33 +233,32 @@ export class MenuService {
    * 刷新所有在线用户的权限
    */
   async refreshOnlineUserPerms(isNoticeUser = true): Promise<void> {
-    const onlineUserIds: string[] = await this.redis.keys(genAuthTokenKey('*'))
-    if (onlineUserIds && onlineUserIds.length > 0) {
-      const promiseArr = onlineUserIds
-        .map(i => Number.parseInt(i.split(RedisKeys.AUTH_TOKEN_PREFIX)[1]))
-        .filter(i => i)
-        .map(async (uid) => {
-          const perms = await this.getPermissions(uid)
-          await this.redis.set(genAuthPermKey(uid), JSON.stringify(perms))
-          return uid
-        })
-      const uids = await Promise.all(promiseArr)
-      console.log('refreshOnlineUserPerms')
-      if (isNoticeUser)
-        this.sseService.noticeClientToUpdateMenusByUserIds(uids)
-    }
+    const onlineUserKeys = await scanKeys(this.redis, genAuthTokenKey('*'))
+    if (!onlineUserKeys.length)
+      return
+
+    const uids = await Promise.all(onlineUserKeys
+      .map(i => Number.parseInt(i.split(RedisKeys.AUTH_TOKEN_PREFIX)[1]))
+      .filter(i => i)
+      .map(async (uid) => {
+        const perms = await this.getPermissions(uid)
+        await this.redis.set(genAuthPermKey(uid), JSON.stringify(perms))
+        return uid
+      }))
+    if (isNoticeUser)
+      this.sseService.noticeClientToUpdateMenusByUserIds(uids)
   }
 
   /**
    * 根据菜单ID查找是否有关联角色
    */
   async checkRoleByMenuId(id: number): Promise<boolean> {
-    return !!(await this.menuRepository.findOne({
+    return this.menuRepository.exists({
       where: {
         roles: {
           id,
         },
       },
-    }))
+    })
   }
 }

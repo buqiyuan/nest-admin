@@ -41,7 +41,12 @@ export function setupSwagger(
 
   const document = SwaggerModule.createDocument(app, documentBuilder.build(), {
     ignoreGlobalPrefix: true,
-    extraModels: [CommonEntity, ResOp, Pagination, TreeResult],
+    extraModels: [
+      CommonEntity,
+      ResOp,
+      Pagination,
+      TreeResult,
+    ],
   })
 
   SwaggerModule.setup(path, app, document, {

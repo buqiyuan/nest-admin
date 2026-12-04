@@ -1,7 +1,6 @@
 import { BadRequestException, Injectable } from '@nestjs/common'
 import { InjectEntityManager, InjectRepository } from '@nestjs/typeorm'
 import Redis from 'ioredis'
-import { isEmpty, isNil } from 'lodash'
 import { EntityManager, In, Like, Repository } from 'typeorm'
 
 import { InjectRedis } from '~/common/decorators/inject-redis.decorator'
@@ -17,7 +16,7 @@ import { AccountUpdateDto } from '~/modules/auth/dto/account.dto'
 import { RegisterDto } from '~/modules/auth/dto/auth.dto'
 import { QQService } from '~/shared/helper/qq.service'
 
-import { md5, randomValue } from '~/utils'
+import { hashPassword, verifyPassword } from '~/utils'
 
 import { AccessTokenEntity } from '../auth/entities/access-token.entity'
 import { DeptEntity } from '../system/dept/dept.entity'
@@ -44,6 +43,16 @@ export class UserService {
     private readonly paramConfigService: ParamConfigService,
     private readonly qqService: QQService,
   ) {}
+
+  /**
+   * 校验密码。历史数据是 md5(password + psalt)，校验通过后就地升级为 scrypt
+   */
+  async verifyPassword(user: UserEntity, password: string): Promise<boolean> {
+    const { valid, needsRehash } = await verifyPassword(password, user.password, user.psalt)
+    if (valid && needsRehash)
+      await this.userRepository.update(user.id, { password: await hashPassword(password), psalt: '' })
+    return valid
+  }
 
   async findUserById(id: number): Promise<UserEntity | undefined> {
     return this.userRepository
@@ -76,10 +85,8 @@ export class UserService {
       .where(`user.id = :uid`, { uid })
       .getOne()
 
-    if (isEmpty(user))
+    if (!user)
       throw new BusinessException(ErrorEnum.USER_NOT_FOUND)
-
-    delete user?.psalt
 
     return user
   }
@@ -89,22 +96,34 @@ export class UserService {
    */
   async updateAccountInfo(uid: number, info: AccountUpdateDto): Promise<void> {
     const user = await this.userRepository.findOneBy({ id: uid })
-    if (isEmpty(user))
+    if (!user)
       throw new BusinessException(ErrorEnum.USER_NOT_FOUND)
 
-    const data = {
-      ...(info.nickname ? { nickname: info.nickname } : null),
-      ...(info.avatar ? { avatar: info.avatar } : null),
-      ...(info.email ? { email: info.email } : null),
-      ...(info.phone ? { phone: info.phone } : null),
-      ...(info.qq ? { qq: info.qq } : null),
-      ...(info.remark ? { remark: info.remark } : null),
+    const data: Partial<UserEntity> = {
+      ...(info.nickname
+        ? { nickname: info.nickname }
+        : null),
+      ...(info.avatar
+        ? { avatar: info.avatar }
+        : null),
+      ...(info.email
+        ? { email: info.email }
+        : null),
+      ...(info.phone
+        ? { phone: info.phone }
+        : null),
+      ...(info.qq
+        ? { qq: info.qq }
+        : null),
+      ...(info.remark
+        ? { remark: info.remark }
+        : null),
     }
 
     if (!info.avatar && info.qq) {
       // 如果qq不等于原qq，则更新qq头像
       if (info.qq !== user.qq)
-        data.avatar = await this.qqService.getAvater(info.qq)
+        data.avatar = this.qqService.getAvatar(info.qq)
     }
 
     await this.userRepository.update(uid, data)
@@ -115,19 +134,17 @@ export class UserService {
    */
   async updatePassword(uid: number, dto: PasswordUpdateDto): Promise<void> {
     const user = await this.userRepository.findOneBy({ id: uid })
-    if (isEmpty(user))
+    if (!user)
       throw new BusinessException(ErrorEnum.USER_NOT_FOUND)
 
     // 演示环境先拒绝，避免用旧密码是否匹配来探测内置管理员口令
     assertDemoAdminAccountProtected(user)
 
-    const comparePassword = md5(`${dto.oldPassword}${user.psalt}`)
-    // 原密码不一致，不允许更改
-    if (user.password !== comparePassword)
+    const { valid } = await verifyPassword(dto.oldPassword, user.password, user.psalt)
+    if (!valid)
       throw new BusinessException(ErrorEnum.PASSWORD_MISMATCH)
 
-    const password = md5(`${dto.newPassword}${user.psalt}`)
-    await this.userRepository.update({ id: uid }, { password })
+    await this.userRepository.update({ id: uid }, { password: await hashPassword(dto.newPassword), psalt: '' })
     await this.upgradePasswordV(user.id)
   }
 
@@ -136,12 +153,13 @@ export class UserService {
    */
   async forceUpdatePassword(uid: number, password: string): Promise<void> {
     const user = await this.userRepository.findOneBy({ id: uid })
+    if (!user)
+      throw new BusinessException(ErrorEnum.USER_NOT_FOUND)
 
     // 用户管理重置密码、以及 AuthService.resetPassword 都走这里
     assertDemoAdminAccountProtected(user)
 
-    const newPassword = md5(`${password}${user.psalt}`)
-    await this.userRepository.update({ id: uid }, { password: newPassword })
+    await this.userRepository.update({ id: uid }, { password: await hashPassword(password), psalt: '' })
     await this.upgradePasswordV(user.id)
   }
 
@@ -155,35 +173,31 @@ export class UserService {
     deptId,
     ...data
   }: UserDto): Promise<void> {
-    const exists = await this.userRepository.findOneBy({
-      username,
-    })
-    if (!isEmpty(exists))
+    if (await this.userRepository.existsBy({ username }))
       throw new BusinessException(ErrorEnum.SYSTEM_USER_EXISTS)
 
-    await this.entityManager.transaction(async (manager) => {
-      const salt = randomValue(32)
+    const plainPassword = password
+      || await this.paramConfigService.findValueByKey(SYS_USER_INITPASSWORD)
+      || '123456'
 
-      if (!password) {
-        const initPassword = await this.paramConfigService.findValueByKey(
-          SYS_USER_INITPASSWORD,
-        )
-        password = md5(`${initPassword ?? '123456'}${salt}`)
-      }
-      else {
-        password = md5(`${password ?? '123456'}${salt}`)
-      }
+    await this.entityManager.transaction(async (manager) => {
       const u = manager.create(UserEntity, {
         username,
-        password,
+        password: await hashPassword(plainPassword),
         ...data,
-        psalt: salt,
-        roles: await this.roleRepository.findBy({ id: In(roleIds) }),
-        dept: await DeptEntity.findOneBy({ id: deptId }),
+        psalt: '',
+        roles: roleIds?.length
+          ? await manager.findBy(RoleEntity, {
+              id: In(roleIds),
+            })
+          : [],
+        // TypeORM 1 不再忽略 where 中的 undefined，未选择部门时不能直接查询
+        dept: deptId
+          ? await manager.findOneBy(DeptEntity, { id: deptId })
+          : null,
       })
 
-      const result = await manager.save(u)
-      return result
+      await manager.save(u)
     })
   }
 
@@ -251,8 +265,8 @@ export class UserService {
       .where('user.id = :id', { id })
       .getOne()
 
-    delete user.password
-    delete user.psalt
+    if (!user)
+      throw new BusinessException(ErrorEnum.USER_NOT_FOUND)
 
     return user
   }
@@ -279,7 +293,9 @@ export class UserService {
     if (userIds.length === 0)
       return
 
-    const users = await this.userRepository.findBy({ id: In(userIds) })
+    const users = await this.userRepository.findBy({
+      id: In(userIds),
+    })
     for (const user of users)
       assertDemoAdminAccountProtected(user)
   }
@@ -312,10 +328,24 @@ export class UserService {
       .leftJoinAndSelect('user.roles', 'role')
       // .where('user.id NOT IN (:...ids)', { ids: [rootUserId, uid] })
       .where({
-        ...(username ? { username: Like(`%${username}%`) } : null),
-        ...(nickname ? { nickname: Like(`%${nickname}%`) } : null),
-        ...(email ? { email: Like(`%${email}%`) } : null),
-        ...(!isNil(status) ? { status } : null),
+        ...(username
+          ? {
+              username: Like(`%${username}%`),
+            }
+          : null),
+        ...(nickname
+          ? {
+              nickname: Like(`%${nickname}%`),
+            }
+          : null),
+        ...(email
+          ? {
+              email: Like(`%${email}%`),
+            }
+          : null),
+        ...(status != null
+          ? { status }
+          : null),
       })
 
     if (deptId)
@@ -328,55 +358,65 @@ export class UserService {
   }
 
   /**
-   * 禁用用户
+   * 让用户的全部登录状态失效（禁用用户、单端登录下退出）
    */
-  async forbidden(uid: number, accessToken?: string): Promise<void> {
-    await this.redis.del(genAuthPVKey(uid))
-    await this.redis.del(genAuthTokenKey(uid))
-    await this.redis.del(genAuthPermKey(uid))
-    if (accessToken) {
-      const token = await AccessTokenEntity.findOne({
-        where: { value: accessToken },
-      })
-      this.redis.del(genOnlineUserKey(token.id))
-    }
+  async forbidden(uid: number): Promise<void> {
+    await this.multiForbidden([uid])
   }
 
-  /**
-   * 禁用多个用户
-   */
   async multiForbidden(uids: number[]): Promise<void> {
-    if (uids) {
-      const pvs: string[] = []
-      const ts: string[] = []
-      const ps: string[] = []
-      uids.forEach((uid) => {
-        pvs.push(genAuthPVKey(uid))
-        ts.push(genAuthTokenKey(uid))
-        ps.push(genAuthPermKey(uid))
-      })
-      await this.redis.del(pvs)
-      await this.redis.del(ts)
-      await this.redis.del(ps)
-    }
+    if (!uids?.length)
+      return
+
+    await this.redis.del(uids.flatMap(uid => [
+      genAuthTokenKey(uid),
+      genAuthPermKey(uid),
+    ]))
+    await Promise.all(uids.map(uid => this.revokeTokens(uid)))
   }
 
   /**
-   * 升级用户版本密码
+   * 修改密码后递增版本号，并吊销已签发的令牌
    */
-  async upgradePasswordV(id: number): Promise<void> {
-    // admin:passwordVersion:${param.id}
-    const v = await this.redis.get(genAuthPVKey(id))
-    if (!isEmpty(v))
-      await this.redis.set(genAuthPVKey(id), Number.parseInt(v) + 1)
+  async upgradePasswordV(uid: number): Promise<void> {
+    await this.redis.incr(genAuthPVKey(uid))
+    await this.revokeTokens(uid)
+  }
+
+  /**
+   * 读取密码版本号，不存在时初始化为 1。
+   * 版本号只增不减：若登录时重置，修改密码前签发的令牌会重新生效。
+   */
+  async getPasswordVersion(uid: number): Promise<number> {
+    const key = genAuthPVKey(uid)
+    await this.redis.set(key, 1, 'NX')
+    return Number(await this.redis.get(key))
+  }
+
+  async peekPasswordVersion(uid: number): Promise<string | null> {
+    return this.redis.get(genAuthPVKey(uid))
+  }
+
+  /** 删除用户已签发的访问令牌（刷新令牌由外键级联删除）及其在线记录 */
+  private async revokeTokens(uid: number): Promise<void> {
+    const tokens = await AccessTokenEntity.find({
+      where: {
+        user: { id: uid },
+      },
+      select: { id: true },
+    })
+    if (!tokens.length)
+      return
+
+    await AccessTokenEntity.delete(tokens.map(t => t.id))
+    await this.redis.del(tokens.map(t => genOnlineUserKey(t.id)))
   }
 
   /**
    * 判断用户名是否存在
    */
   async exist(username: string) {
-    const user = await this.userRepository.findOneBy({ username })
-    if (isNil(user))
+    if (await this.userRepository.existsBy({ username }))
       throw new BusinessException(ErrorEnum.SYSTEM_USER_EXISTS)
 
     return true
@@ -385,28 +425,15 @@ export class UserService {
   /**
    * 注册
    */
-  async register({ username, ...data }: RegisterDto): Promise<void> {
-    const exists = await this.userRepository.findOneBy({
-      username,
-    })
-    if (!isEmpty(exists))
+  async register({ username, password }: RegisterDto): Promise<void> {
+    if (await this.userRepository.existsBy({ username }))
       throw new BusinessException(ErrorEnum.SYSTEM_USER_EXISTS)
 
-    await this.entityManager.transaction(async (manager) => {
-      const salt = randomValue(32)
-
-      const password = md5(`${data.password ?? 'a123456'}${salt}`)
-
-      const u = manager.create(UserEntity, {
-        username,
-        password,
-        status: 1,
-        psalt: salt,
-      })
-
-      const user = await manager.save(u)
-
-      return user
-    })
+    await this.userRepository.save(this.userRepository.create({
+      username,
+      password: await hashPassword(password),
+      status: UserStatus.Enabled,
+      psalt: '',
+    }))
   }
 }

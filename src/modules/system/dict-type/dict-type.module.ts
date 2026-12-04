@@ -8,7 +8,9 @@ import { DictTypeService } from './dict-type.service'
 const services = [DictTypeService]
 
 @Module({
-  imports: [TypeOrmModule.forFeature([DictTypeEntity])],
+  imports: [
+    TypeOrmModule.forFeature([DictTypeEntity]),
+  ],
   controllers: [DictTypeController],
   providers: [...services],
   exports: [TypeOrmModule, ...services],

@@ -31,7 +31,10 @@ export class TaskController {
 
   @Get()
   @ApiOperation({ summary: '获取任务列表' })
-  @ApiResult({ type: [TaskEntity], isPage: true })
+  @ApiResult({
+    type: [TaskEntity],
+    isPage: true,
+  })
   @Perm(permissions.LIST)
   async list(@Query() dto: TaskQueryDto): Promise<Pagination<TaskEntity>> {
     return this.taskService.list(dto)
@@ -41,8 +44,8 @@ export class TaskController {
   @ApiOperation({ summary: '添加任务' })
   @Perm(permissions.CREATE)
   async create(@Body() dto: TaskDto): Promise<void> {
-    const serviceCall = dto.service.split('.')
-    await this.taskService.checkHasMissionMeta(serviceCall[0], serviceCall[1])
+    const [serviceName, methodName] = dto.service.split('.')
+    await this.taskService.checkHasMissionMeta(serviceName, methodName)
     await this.taskService.create(dto)
   }
 
@@ -50,8 +53,11 @@ export class TaskController {
   @ApiOperation({ summary: '更新任务' })
   @Perm(permissions.UPDATE)
   async update(@IdParam() id: number, @Body() dto: TaskUpdateDto): Promise<void> {
-    const serviceCall = dto.service.split('.')
-    await this.taskService.checkHasMissionMeta(serviceCall[0], serviceCall[1])
+    // 部分更新时可能不修改 service
+    if (dto.service) {
+      const [serviceName, methodName] = dto.service.split('.')
+      await this.taskService.checkHasMissionMeta(serviceName, methodName)
+    }
     await this.taskService.update(id, dto)
   }
 

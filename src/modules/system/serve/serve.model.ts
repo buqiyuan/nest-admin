@@ -45,7 +45,10 @@ export class Cpu {
   @ApiProperty({ description: '空闲CPU资源 原始滴答' })
   rawCurrentLoadIdle?: number
 
-  @ApiProperty({ description: 'cpu资源消耗', type: [CoreLoad] })
+  @ApiProperty({
+    description: 'cpu资源消耗',
+    type: [CoreLoad],
+  })
   coresLoad?: CoreLoad[]
 }
 

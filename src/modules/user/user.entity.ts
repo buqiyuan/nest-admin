@@ -1,3 +1,4 @@
+import type { Relation } from 'typeorm'
 import { Exclude } from 'class-transformer'
 import {
   Column,
@@ -7,7 +8,7 @@ import {
   ManyToMany,
   ManyToOne,
   OneToMany,
-  Relation,
+
 } from 'typeorm'
 
 import { CommonEntity } from '~/common/entity/common.entity'
@@ -26,6 +27,8 @@ export class UserEntity extends CommonEntity {
   @Column()
   password: string
 
+  /** 仅旧版 md5 密码使用，升级为 scrypt 后置空（盐值已包含在 password 中） */
+  @Exclude()
   @Column({ length: 32 })
   psalt: string
 

@@ -2,11 +2,9 @@ import { Module } from '@nestjs/common'
 
 import { ConfigModule, ConfigService } from '@nestjs/config'
 import { JwtModule } from '@nestjs/jwt'
-import { PassportModule } from '@nestjs/passport'
 import { TypeOrmModule } from '@nestjs/typeorm'
 
 import { ConfigKeyPaths, ISecurityConfig } from '~/config'
-import { isDev } from '~/global/env'
 
 import { LogModule } from '../system/log/log.module'
 import { MenuModule } from '../system/menu/menu.module'
@@ -22,8 +20,6 @@ import { AccessTokenEntity } from './entities/access-token.entity'
 import { RefreshTokenEntity } from './entities/refresh-token.entity'
 import { CaptchaService } from './services/captcha.service'
 import { TokenService } from './services/token.service'
-import { JwtStrategy } from './strategies/jwt.strategy'
-import { LocalStrategy } from './strategies/local.strategy'
 
 const controllers = [
   AuthController,
@@ -32,24 +28,22 @@ const controllers = [
   EmailController,
 ]
 const providers = [AuthService, TokenService, CaptchaService]
-const strategies = [LocalStrategy, JwtStrategy]
 
 @Module({
   imports: [
     TypeOrmModule.forFeature([AccessTokenEntity, RefreshTokenEntity]),
-    PassportModule,
     JwtModule.registerAsync({
       imports: [ConfigModule],
       useFactory: (configService: ConfigService<ConfigKeyPaths>) => {
-        const { jwtSecret, jwtExprire }
-          = configService.get<ISecurityConfig>('security')
+        const { jwtSecret, jwtExpire } = configService.get<ISecurityConfig>('security')
 
         return {
           secret: jwtSecret,
-          signOptions: {
-            expiresIn: `${jwtExprire}s`,
+          signOptions: { expiresIn: jwtExpire },
+          // 固定算法，拒绝 alg 被篡改（如 none）的令牌
+          verifyOptions: {
+            algorithms: ['HS256'],
           },
-          ignoreExpiration: isDev,
         }
       },
       inject: [ConfigService],
@@ -60,7 +54,7 @@ const strategies = [LocalStrategy, JwtStrategy]
     LogModule,
   ],
   controllers: [...controllers],
-  providers: [...providers, ...strategies],
+  providers,
   exports: [TypeOrmModule, JwtModule, ...providers],
 })
 export class AuthModule {}

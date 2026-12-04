@@ -1,12 +1,13 @@
+import type { ISecurityConfig } from '~/config'
 import { Inject, Injectable } from '@nestjs/common'
 import { JwtService } from '@nestjs/jwt'
 import dayjs from 'dayjs'
+
 import Redis from 'ioredis'
 
 import { InjectRedis } from '~/common/decorators/inject-redis.decorator'
-
-import { ISecurityConfig, SecurityConfig } from '~/config'
-import { genOnlineUserKey } from '~/helper/genRedisKey'
+import { SecurityConfig } from '~/config'
+import { genAuthPVKey, genOnlineUserKey } from '~/helper/genRedisKey'
 import { RoleService } from '~/modules/system/role/role.service'
 import { UserEntity } from '~/modules/user/user.entity'
 import { generateUUID } from '~/utils'
@@ -39,11 +40,13 @@ export class TokenService {
       if (now.isAfter(refreshToken.expired_at))
         return null
 
-      const roleIds = await this.roleService.getRoleIdsByUser(user.id)
-      const roleValues = await this.roleService.getRoleValues(roleIds)
+      const roleValues = await this.roleService.getRoleValuesByUser(user.id)
+      const pv = Number(await this.redis.get(genAuthPVKey(user.id)))
+      if (!pv)
+        return null
 
       // 如果没过期则生成新的access_token和refresh_token
-      const token = await this.generateAccessToken(user.id, roleValues)
+      const token = await this.generateAccessToken(user.id, roleValues, pv)
 
       await accessToken.remove()
       return token
@@ -51,16 +54,16 @@ export class TokenService {
     return null
   }
 
-  generateJwtSign(payload: any) {
-    const jwtSign = this.jwtService.sign(payload)
-
-    return jwtSign
-  }
-
-  async generateAccessToken(uid: number, roles: string[] = []) {
+  /**
+   * 签发 AccessToken 与 RefreshToken 并写入数据库
+   * @param uid 用户 ID
+   * @param roles 角色标识，仅用于前端展示，权限校验以数据库中的当前角色为准
+   * @param pv 当前密码版本号，修改密码后旧令牌因版本不一致而失效
+   */
+  async generateAccessToken(uid: number, roles: string[], pv: number) {
     const payload: IAuthUser = {
       uid,
-      pv: 1,
+      pv,
       roles,
     }
 
@@ -71,7 +74,7 @@ export class TokenService {
     accessToken.value = jwtSign
     accessToken.user = { id: uid } as UserEntity
     accessToken.expired_at = dayjs()
-      .add(this.securityConfig.jwtExprire, 'second')
+      .add(this.securityConfig.jwtExpire, 'second')
       .toDate()
 
     await accessToken.save()
@@ -115,26 +118,6 @@ export class TokenService {
   }
 
   /**
-   * 检查accessToken是否存在，并且是否处于有效期内
-   * @param value
-   */
-  async checkAccessToken(value: string) {
-    let isValid = false
-    try {
-      await this.verifyAccessToken(value)
-      const res = await AccessTokenEntity.findOne({
-        where: { value },
-        relations: ['user', 'refreshToken'],
-        cache: true,
-      })
-      isValid = Boolean(res)
-    }
-    catch (error) {}
-
-    return isValid
-  }
-
-  /**
    * access token 必须是本服务签发并写入 user_access_tokens 的值。
    * 只凭签名（哪怕密钥曾经泄露）不能通过。
    */
@@ -144,11 +127,7 @@ export class TokenService {
 
     try {
       await this.verifyAccessToken(value)
-      const res = await AccessTokenEntity.findOne({
-        where: { value },
-        select: { id: true },
-      })
-      return Boolean(res)
+      return await AccessTokenEntity.existsBy({ value })
     }
     catch {
       return false
@@ -164,7 +143,7 @@ export class TokenService {
       where: { value },
     })
     if (accessToken) {
-      this.redis.del(genOnlineUserKey(accessToken.id))
+      await this.redis.del(genOnlineUserKey(accessToken.id))
       await accessToken.remove()
     }
   }
@@ -176,12 +155,19 @@ export class TokenService {
   async removeRefreshToken(value: string) {
     const refreshToken = await RefreshTokenEntity.findOne({
       where: { value },
-      relations: ['accessToken'],
+      relations: {
+        accessToken: true,
+      },
     })
-    if (refreshToken) {
-      if (refreshToken.accessToken)
-        this.redis.del(genOnlineUserKey(refreshToken.accessToken.id))
+    if (!refreshToken)
+      return
+
+    if (refreshToken.accessToken) {
+      await this.redis.del(genOnlineUserKey(refreshToken.accessToken.id))
+      // 刷新令牌随访问令牌级联删除
       await refreshToken.accessToken.remove()
+    }
+    else {
       await refreshToken.remove()
     }
   }

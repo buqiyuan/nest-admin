@@ -1,27 +1,30 @@
 {
   "compilerOptions": {
     "incremental": true,
-    "target": "ES2022",
-    "lib": ["ESNext"],
+    "target": "ES2024",
+    "lib": ["ES2024"],
     "emitDecoratorMetadata": true,
     "experimentalDecorators": true,
-    "baseUrl": "./",
-    "module": "commonjs",
+    "rootDir": ".",
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
     "paths": {
-      "~/*": ["src/*"]
+      "~/*": ["./src/*"]
     },
-    "strictBindCallApply": false,
-    "strictNullChecks": false,
-    "noFallthroughCasesInSwitch": false,
-    "noImplicitAny": false,
-    "declaration": true,
+    "resolvePackageJsonExports": true,
+    "types": ["node"],
+    "strict": false,
+    "noFallthroughCasesInSwitch": true,
+    "declaration": false,
     "outDir": "./dist",
     "removeComments": true,
     "sourceMap": true,
     "allowSyntheticDefaultImports": true,
     "esModuleInterop": true,
-    "forceConsistentCasingInFileNames": false,
+    "forceConsistentCasingInFileNames": true,
+    "isolatedModules": true,
     "skipLibCheck": true
   },
-  "exclude": ["node_modules", "scripts", "dist"]
+  "include": ["src", "types", "test", "scripts", "vitest.config.mts"],
+  "exclude": ["node_modules", "dist"]
 }

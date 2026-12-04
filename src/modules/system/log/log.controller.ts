@@ -20,7 +20,7 @@ import { TaskLogService } from './services/task-log.service'
 
 export const permissions = definePermission('system:log', {
   TaskList: 'task:list',
-  LogList: 'login:list',
+  LoginList: 'login:list',
   CaptchaList: 'captcha:list',
 } as const)
 
@@ -36,8 +36,11 @@ export class LogController {
 
   @Get('login/list')
   @ApiOperation({ summary: '查询登录日志列表' })
-  @ApiResult({ type: [LoginLogInfo], isPage: true })
-  @Perm(permissions.TaskList)
+  @ApiResult({
+    type: [LoginLogInfo],
+    isPage: true,
+  })
+  @Perm(permissions.LoginList)
   async loginLogPage(
     @Query() dto: LoginLogQueryDto,
   ): Promise<Pagination<LoginLogInfo>> {
@@ -46,15 +49,21 @@ export class LogController {
 
   @Get('task/list')
   @ApiOperation({ summary: '查询任务日志列表' })
-  @ApiResult({ type: [TaskLogEntity], isPage: true })
-  @Perm(permissions.LogList)
+  @ApiResult({
+    type: [TaskLogEntity],
+    isPage: true,
+  })
+  @Perm(permissions.TaskList)
   async taskList(@Query() dto: TaskLogQueryDto) {
     return this.taskService.list(dto)
   }
 
   @Get('captcha/list')
   @ApiOperation({ summary: '查询验证码日志列表' })
-  @ApiResult({ type: [CaptchaLogEntity], isPage: true })
+  @ApiResult({
+    type: [CaptchaLogEntity],
+    isPage: true,
+  })
   @Perm(permissions.CaptchaList)
   async captchaList(
     @Query() dto: CaptchaLogQueryDto,

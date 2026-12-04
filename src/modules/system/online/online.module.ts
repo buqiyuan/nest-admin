@@ -1,8 +1,6 @@
-import { forwardRef, Module } from '@nestjs/common'
+import { Module } from '@nestjs/common'
 
 import { AuthModule } from '~/modules/auth/auth.module'
-
-import { SseModule } from '~/modules/sse/sse.module'
 
 import { UserModule } from '../../user/user.module'
 
@@ -15,7 +13,6 @@ const providers = [OnlineService]
   imports: [
     UserModule,
     AuthModule,
-    forwardRef(() => SseModule),
   ],
   controllers: [OnlineController],
   providers,

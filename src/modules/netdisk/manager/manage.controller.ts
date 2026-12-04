@@ -108,7 +108,9 @@ export class NetDiskManageController {
   @Perm(permissions.RENAME)
   async rename(@Body() dto: RenameDto): Promise<void> {
     const result = await this.manageService.checkFileExist(
-      `${dto.path}${dto.toName}${dto.type === 'dir' ? '/' : ''}`,
+      `${dto.path}${dto.toName}${dto.type === 'dir'
+        ? '/'
+        : ''}`,
     )
     if (result)
       throw new BusinessException(ErrorEnum.OSS_FILE_OR_DIR_EXIST)

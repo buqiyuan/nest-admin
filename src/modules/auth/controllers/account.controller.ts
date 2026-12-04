@@ -1,6 +1,7 @@
-import { Body, Controller, Get, Post, Put, Req, UseGuards } from '@nestjs/common'
+import type { NodeRequest } from '@nestjs/platform-node'
+
+import { Body, Controller, Get, Post, Put, Req } from '@nestjs/common'
 import { ApiExtraModels, ApiOperation, ApiTags } from '@nestjs/swagger'
-import { FastifyRequest } from 'fastify'
 
 import { ApiResult } from '~/common/decorators/api-result.decorator'
 
@@ -14,12 +15,10 @@ import { AccountInfo } from '../../user/user.model'
 import { UserService } from '../../user/user.service'
 import { AuthService } from '../auth.service'
 import { AccountMenus, AccountUpdateDto } from '../dto/account.dto'
-import { JwtAuthGuard } from '../guards/jwt-auth.guard'
 
 @ApiTags('Account - 账户模块')
 @ApiSecurityAuth()
 @ApiExtraModels(AccountInfo)
-@UseGuards(JwtAuthGuard)
 @Controller('account')
 export class AccountController {
   constructor(
@@ -38,13 +37,15 @@ export class AccountController {
   @Get('logout')
   @ApiOperation({ summary: '账户登出' })
   @AllowAnon()
-  async logout(@AuthUser() user: IAuthUser, @Req() req: FastifyRequest): Promise<void> {
+  async logout(@AuthUser() user: IAuthUser, @Req() req: NodeRequest): Promise<void> {
     await this.authService.clearLoginStatus(user, req.accessToken)
   }
 
   @Get('menus')
   @ApiOperation({ summary: '获取菜单列表' })
-  @ApiResult({ type: [AccountMenus] })
+  @ApiResult({
+    type: [AccountMenus],
+  })
   @AllowAnon()
   async menu(@AuthUser() user: IAuthUser) {
     return this.authService.getMenus(user.uid)
@@ -52,7 +53,9 @@ export class AccountController {
 
   @Get('permissions')
   @ApiOperation({ summary: '获取权限列表' })
-  @ApiResult({ type: [String] })
+  @ApiResult({
+    type: [String],
+  })
   @AllowAnon()
   async permissions(@AuthUser() user: IAuthUser): Promise<string[]> {
     return this.authService.getPermissions(user.uid)
@@ -63,7 +66,7 @@ export class AccountController {
   @AllowAnon()
   async update(
     @AuthUser() user: IAuthUser, @Body()
-dto: AccountUpdateDto,
+    dto: AccountUpdateDto,
   ): Promise<void> {
     await this.userService.updateAccountInfo(user.uid, dto)
   }
@@ -73,7 +76,7 @@ dto: AccountUpdateDto,
   @AllowAnon()
   async password(
     @AuthUser() user: IAuthUser, @Body()
-dto: PasswordUpdateDto,
+    dto: PasswordUpdateDto,
   ): Promise<void> {
     await this.userService.updatePassword(user.uid, dto)
   }

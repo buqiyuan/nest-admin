@@ -1,3 +1,5 @@
+import { afterEach, describe, expect, it } from 'vitest'
+
 import { assertStrongSecret, MIN_JWT_SECRET_LENGTH, SecurityConfig } from './security.config'
 
 const STRONG_JWT = 'jwt-secret-must-be-at-least-32-characters-long'

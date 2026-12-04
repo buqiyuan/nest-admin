@@ -61,7 +61,10 @@ export class StorageCreateDto {
 }
 
 export class StorageDeleteDto {
-  @ApiProperty({ description: '需要删除的文件ID列表', type: [Number] })
+  @ApiProperty({
+    description: '需要删除的文件ID列表',
+    type: [Number],
+  })
   @IsArray()
   @ArrayNotEmpty()
   ids: number[]

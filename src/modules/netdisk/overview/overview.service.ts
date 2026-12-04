@@ -1,9 +1,9 @@
-import { HttpService } from '@nestjs/axios'
-import { Inject, Injectable } from '@nestjs/common'
+import type { IOssConfig } from '~/config'
+import { BadGatewayException, Inject, Injectable } from '@nestjs/common'
 import dayjs from 'dayjs'
-import * as qiniu from 'qiniu'
 
-import { IOssConfig, OssConfig } from '~/config'
+import * as qiniu from 'qiniu'
+import { OssConfig } from '~/config'
 import { OSS_API } from '~/constants/oss.constant'
 
 import { CountInfo, FlowInfo, HitInfo, SpaceInfo } from './overview.dto'
@@ -15,7 +15,6 @@ export class NetDiskOverviewService {
 
   constructor(
     @Inject(OssConfig.KEY) private qiniuConfig: IOssConfig,
-    private readonly httpService: HttpService,
   ) {
     this.mac = new qiniu.auth.digest.Mac(
       this.qiniuConfig.accessKey,
@@ -25,7 +24,10 @@ export class NetDiskOverviewService {
 
   /** 获取格式化后的起始和结束时间 */
   getStartAndEndDate(start: Date, end = new Date()) {
-    return [dayjs(start).format(this.FORMAT), dayjs(end).format(this.FORMAT)]
+    return [
+      dayjs(start).format(this.FORMAT),
+      dayjs(end).format(this.FORMAT),
+    ]
   }
 
   /**
@@ -33,29 +35,39 @@ export class NetDiskOverviewService {
    * @see: https://developer.qiniu.com/kodo/3906/statistic-interface
    */
   getStatisticUrl(type: string, queryParams = {}) {
-    const bucketKey = type === 'blob_io' ? '$bucket' : 'bucket'
+    const bucketKey = type === 'blob_io'
+      ? '$bucket'
+      : 'bucket'
     const defaultParams = {
       [bucketKey]: this.qiniuConfig.bucket,
       g: 'day',
     }
-    const searchParams = new URLSearchParams({ ...defaultParams, ...queryParams })
+    const searchParams = new URLSearchParams({
+      ...defaultParams,
+      ...queryParams,
+    })
     return decodeURIComponent(`${OSS_API}/v6/${type}?${searchParams}`)
   }
 
   /** 获取统计数据 */
-  getStatisticData(url: string) {
+  async getStatisticData(url: string): Promise<{ data: any }> {
     const accessToken = qiniu.util.generateAccessTokenV2(
       this.mac,
       url,
       'GET',
       'application/x-www-form-urlencoded',
     )
-    return this.httpService.axiosRef.get(url, {
+    const response = await fetch(url, {
       headers: {
         'Content-Type': 'application/x-www-form-urlencoded',
         'Authorization': `${accessToken}`,
       },
+      signal: AbortSignal.timeout(10_000),
     })
+    if (!response.ok)
+      throw new BadGatewayException(`七牛统计接口请求失败：${response.status}`)
+
+    return { data: await response.json() }
   }
 
   /**
@@ -116,7 +128,13 @@ export class NetDiskOverviewService {
    */
   async getFlow(beginDate: Date, endDate = new Date()): Promise<FlowInfo> {
     const [begin, end] = this.getStartAndEndDate(beginDate, endDate)
-    const url = this.getStatisticUrl('blob_io', { begin, end, $ftype: 0, $src: 'origin', select: 'flow' })
+    const url = this.getStatisticUrl('blob_io', {
+      begin,
+      end,
+      $ftype: 0,
+      $src: 'origin',
+      select: 'flow',
+    })
     const { data } = await this.getStatisticData(url)
     const times = []
     const datas = []
@@ -137,7 +155,13 @@ export class NetDiskOverviewService {
    */
   async getHit(beginDate: Date, endDate = new Date()): Promise<HitInfo> {
     const [begin, end] = this.getStartAndEndDate(beginDate, endDate)
-    const url = this.getStatisticUrl('blob_io', { begin, end, $ftype: 0, $src: 'inner', select: 'hit' })
+    const url = this.getStatisticUrl('blob_io', {
+      begin,
+      end,
+      $ftype: 0,
+      $src: 'inner',
+      select: 'hit',
+    })
     const { data } = await this.getStatisticData(url)
     const times = []
     const datas = []

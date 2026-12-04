@@ -1,7 +1,14 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+
 import { envBoolean } from './env'
 
 describe('envBoolean', () => {
-  const keys = ['IS_DEMO', 'DB_SYNCHRONIZE', 'SWAGGER_ENABLE', 'MULTI_DEVICE_LOGIN']
+  const keys = [
+    'IS_DEMO',
+    'DB_SYNCHRONIZE',
+    'SWAGGER_ENABLE',
+    'MULTI_DEVICE_LOGIN',
+  ]
   const previous = new Map<string, string | undefined>()
 
   beforeEach(() => {
@@ -84,7 +91,16 @@ describe('envBoolean', () => {
     expect(envBoolean('IS_DEMO')).toBe(false)
   })
 
-  it.each(['', '   ', 'yes', 'no', 'off', 'on', 'Falsey', '"maybe"'])('rejects %p', (value) => {
+  it.each([
+    '',
+    '   ',
+    'yes',
+    'no',
+    'off',
+    'on',
+    'Falsey',
+    '"maybe"',
+  ])('rejects %p', (value) => {
     process.env.IS_DEMO = value
     expect(() => envBoolean('IS_DEMO')).toThrow('IS_DEMO environment variable is not a boolean')
   })

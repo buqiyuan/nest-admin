@@ -30,7 +30,7 @@ export class TaskEntity extends CommonEntity {
   endTime: Date
 
   @Column({ type: 'int', nullable: true, default: 0 })
-  @ApiProperty({ description: '间隔时间' })
+  @ApiProperty({ description: '限制执行次数，0 或负数不限制' })
   limit: number
 
   @Column({ nullable: true })
@@ -38,7 +38,7 @@ export class TaskEntity extends CommonEntity {
   cron: string
 
   @Column({ type: 'int', nullable: true })
-  @ApiProperty({ description: '执行次数' })
+  @ApiProperty({ description: '执行间隔，毫秒' })
   every: number
 
   @Column({ type: 'text', nullable: true })

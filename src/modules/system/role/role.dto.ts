@@ -44,7 +44,7 @@ export class RoleDto extends OperatorDto {
 
 export class RoleUpdateDto extends PartialType(RoleDto) {}
 
-export class RoleQueryDto extends IntersectionType(PagerDto<RoleDto>, PartialType(RoleDto)) {
+export class RoleQueryDto extends IntersectionType(PagerDto, PartialType(RoleDto)) {
   @ApiProperty({ description: '角色名称', required: false })
   @IsString()
   name?: string

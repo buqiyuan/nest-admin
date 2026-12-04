@@ -27,7 +27,10 @@ export class ParamConfigController {
 
   @Get()
   @ApiOperation({ summary: '获取参数配置列表' })
-  @ApiResult({ type: [ParamConfigEntity], isPage: true })
+  @ApiResult({
+    type: [ParamConfigEntity],
+    isPage: true,
+  })
   @Perm(permissions.LIST)
   async list(@Query() dto: ParamConfigQueryDto): Promise<Pagination<ParamConfigEntity>> {
     return this.paramConfigService.page(dto)

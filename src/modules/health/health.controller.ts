@@ -1,14 +1,19 @@
 import { Controller, Get } from '@nestjs/common'
-import { ApiTags } from '@nestjs/swagger'
+import { ApiOperation, ApiTags } from '@nestjs/swagger'
 import {
   DiskHealthIndicator,
+  FetchHealthIndicator,
   HealthCheck,
-  HttpHealthIndicator,
+  HealthCheckService,
   MemoryHealthIndicator,
   TypeOrmHealthIndicator,
 } from '@nestjs/terminus'
+import { SkipThrottle } from '@nestjs/throttler'
 
 import { definePermission, Perm } from '../auth/decorators/permission.decorator'
+import { Public } from '../auth/decorators/public.decorator'
+
+import { RedisHealthIndicator } from './redis.health'
 
 export const PermissionHealth = definePermission('app:health', {
   NETWORK: 'network',
@@ -19,53 +24,82 @@ export const PermissionHealth = definePermission('app:health', {
 } as const)
 
 @ApiTags('Health - 健康检查')
+@SkipThrottle()
 @Controller('health')
 export class HealthController {
   constructor(
-    private http: HttpHealthIndicator,
+    private health: HealthCheckService,
+    private http: FetchHealthIndicator,
     private db: TypeOrmHealthIndicator,
+    private redis: RedisHealthIndicator,
     private memory: MemoryHealthIndicator,
     private disk: DiskHealthIndicator,
   ) {}
 
+  @Get('live')
+  @ApiOperation({ summary: '存活探针：进程能响应即视为存活' })
+  @Public()
+  @HealthCheck()
+  live() {
+    return this.health.check([])
+  }
+
+  @Get('ready')
+  @ApiOperation({ summary: '就绪探针：数据库与 Redis 可用才接收流量' })
+  @Public()
+  @HealthCheck()
+  ready() {
+    return this.health.check([
+      () => this.db.pingCheck('database'),
+      () => this.redis.pingCheck('redis'),
+    ])
+  }
+
   @Get('network')
   @HealthCheck()
   @Perm(PermissionHealth.NETWORK)
-  async checkNetwork() {
-    return this.http.pingCheck('buqiyuan', 'https://vue3-antdv-admin.pages.dev')
+  checkNetwork() {
+    return this.health.check([
+      () => this.http.pingCheck('buqiyuan', 'https://vue3-antdv-admin.pages.dev').withTimeout(3000),
+    ])
   }
 
   @Get('database')
   @HealthCheck()
   @Perm(PermissionHealth.DB)
-  async checkDatabase() {
-    return this.db.pingCheck('database')
+  checkDatabase() {
+    return this.health.check([
+      () => this.db.pingCheck('database'),
+    ])
   }
 
   @Get('memory-heap')
   @HealthCheck()
   @Perm(PermissionHealth.MH)
-  async checkMemoryHeap() {
-    // the process should not use more than 200MB memory
-    return this.memory.checkHeap('memory-heap', 200 * 1024 * 1024)
+  checkMemoryHeap() {
+    // 堆内存不超过 200MB
+    return this.health.check([
+      () => this.memory.checkHeap('memory-heap', 200 * 1024 * 1024),
+    ])
   }
 
   @Get('memory-rss')
   @HealthCheck()
   @Perm(PermissionHealth.MR)
-  async checkMemoryRSS() {
-    // the process should not have more than 200MB RSS memory allocated
-    return this.memory.checkRSS('memory-rss', 200 * 1024 * 1024)
+  checkMemoryRSS() {
+    // 常驻内存不超过 200MB
+    return this.health.check([
+      () => this.memory.checkRSS('memory-rss', 200 * 1024 * 1024),
+    ])
   }
 
   @Get('disk')
   @HealthCheck()
   @Perm(PermissionHealth.DISK)
-  async checkDisk() {
-    return this.disk.checkStorage('disk', {
-      // The used disk storage should not exceed 75% of the full disk size
-      thresholdPercent: 0.75,
-      path: '/',
-    })
+  checkDisk() {
+    // 磁盘使用率不超过 75%
+    return this.health.check([
+      () => this.disk.checkStorage('disk', { thresholdPercent: 0.75, path: '/' }),
+    ])
   }
 }

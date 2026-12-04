@@ -26,7 +26,10 @@ export class StorageController {
 
   @Get('list')
   @ApiOperation({ summary: '获取本地存储列表' })
-  @ApiResult({ type: [StorageInfo], isPage: true })
+  @ApiResult({
+    type: [StorageInfo],
+    isPage: true,
+  })
   @Perm(permissions.LIST)
   async list(@Query() dto: StoragePageDto): Promise<Pagination<StorageInfo>> {
     return this.storageService.list(dto)

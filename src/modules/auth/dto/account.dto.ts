@@ -57,7 +57,15 @@ export class ResetPasswordDto {
   password: string
 }
 
-export class MenuMeta extends PartialType(OmitType(MenuEntity, ['parentId', 'createdAt', 'updatedAt', 'id', 'roles', 'path', 'name'] as const)) {
+export class MenuMeta extends PartialType(OmitType(MenuEntity, [
+  'parentId',
+  'createdAt',
+  'updatedAt',
+  'id',
+  'roles',
+  'path',
+  'name',
+] as const)) {
   title: string
 }
 export class AccountMenus extends PickType(MenuEntity, ['id', 'path', 'name', 'component'] as const) {

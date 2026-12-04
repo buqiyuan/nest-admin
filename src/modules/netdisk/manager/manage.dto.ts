@@ -13,13 +13,13 @@ import {
   ValidatorConstraint,
   ValidatorConstraintInterface,
 } from 'class-validator'
-import { isEmpty } from 'lodash'
-
 import { NETDISK_HANDLE_MAX_ITEM } from '~/constants/oss.constant'
+
+import { isEmpty } from '~/utils/is.util'
 
 @ValidatorConstraint({ name: 'IsLegalNameExpression', async: false })
 export class IsLegalNameExpression implements ValidatorConstraintInterface {
-  validate(value: string, args: ValidationArguments) {
+  validate(value: string) {
     try {
       if (isEmpty(value))
         throw new Error('dir name is empty')
@@ -29,7 +29,7 @@ export class IsLegalNameExpression implements ValidatorConstraintInterface {
 
       return true
     }
-    catch (e) {
+    catch {
       return false
     }
   }
@@ -41,7 +41,10 @@ export class IsLegalNameExpression implements ValidatorConstraintInterface {
 }
 
 export class FileOpItem {
-  @ApiProperty({ description: '文件类型', enum: ['file', 'dir'] })
+  @ApiProperty({
+    description: '文件类型',
+    enum: ['file', 'dir'],
+  })
   @IsString()
   @Matches(/(^file$)|(^dir$)/)
   type: string
@@ -118,7 +121,10 @@ export class FileInfoDto {
 }
 
 export class DeleteDto {
-  @ApiProperty({ description: '需要操作的文件或文件夹', type: [FileOpItem] })
+  @ApiProperty({
+    description: '需要操作的文件或文件夹',
+    type: [FileOpItem],
+  })
   @Type(() => FileOpItem)
   @ArrayMaxSize(NETDISK_HANDLE_MAX_ITEM)
   @ValidateNested({ each: true })
@@ -146,7 +152,10 @@ export class MarkFileDto {
 }
 
 export class FileOpDto {
-  @ApiProperty({ description: '需要操作的文件或文件夹', type: [FileOpItem] })
+  @ApiProperty({
+    description: '需要操作的文件或文件夹',
+    type: [FileOpItem],
+  })
   @Type(() => FileOpItem)
   @ArrayMaxSize(NETDISK_HANDLE_MAX_ITEM)
   @ValidateNested({ each: true })

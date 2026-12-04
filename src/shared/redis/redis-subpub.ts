@@ -1,68 +1,72 @@
-import type { Redis, RedisOptions } from 'ioredis'
+import type { RedisOptions } from 'ioredis'
 import { Logger } from '@nestjs/common'
-import IORedis from 'ioredis'
+import Redis from 'ioredis'
 
+type Listener = (data: any) => void
+
+/**
+ * 基于 Redis Pub/Sub 的跨实例事件总线。订阅连接进入订阅模式后不能执行普通命令，因此与发布连接分开。
+ */
 export class RedisSubPub {
-  public pubClient: Redis
-  public subClient: Redis
-  constructor(
-    private redisConfig: RedisOptions,
-    private channelPrefix: string = 'm-shop-channel#',
-  ) {
-    this.init()
+  private readonly logger = new Logger(RedisSubPub.name)
+  public readonly pubClient: Redis
+  public readonly subClient: Redis
+  private readonly listeners = new Map<string, Set<Listener>>()
+
+  constructor(redisOptions: RedisOptions, private readonly channelPrefix = 'm-shop-channel#') {
+    this.pubClient = new Redis(redisOptions)
+    this.subClient = this.pubClient.duplicate()
+    // 未监听 error 时 ioredis 会把每次重连失败打印为 Unhandled error event
+    this.pubClient.on('error', error => this.logger.error(`pub 连接异常：${error.message}`))
+    this.subClient.on('error', error => this.logger.error(`sub 连接异常：${error.message}`))
+    this.subClient.on('message', (channel: string, message: string) => this.dispatch(channel, message))
   }
 
-  public init() {
-    const redisOptions: RedisOptions = {
-      host: this.redisConfig.host,
-      port: this.redisConfig.port,
-    }
-
-    if (this.redisConfig.password)
-      redisOptions.password = this.redisConfig.password
-
-    const pubClient = new IORedis(redisOptions)
-    const subClient = pubClient.duplicate()
-    this.pubClient = pubClient
-    this.subClient = subClient
-  }
-
-  public async publish(event: string, data: any) {
+  async publish(event: string, data: unknown) {
     const channel = this.channelPrefix + event
-    const _data = JSON.stringify(data)
-    if (event !== 'log')
-      Logger.debug(`发布事件：${channel} <- ${_data}`, RedisSubPub.name)
-
-    await this.pubClient.publish(channel, _data)
+    await this.pubClient.publish(channel, JSON.stringify(data))
   }
 
-  private ctc = new WeakMap<(data: any) => void, (channel: string, message: string) => void>()
-
-  public async subscribe(event: string, callback: (data: any) => void) {
-    const myChannel = this.channelPrefix + event
-    this.subClient.subscribe(myChannel)
-
-    const cb = (channel, message) => {
-      if (channel === myChannel) {
-        if (event !== 'log')
-          Logger.debug(`接收事件：${channel} -> ${message}`, RedisSubPub.name)
-
-        callback(JSON.parse(message))
-      }
-    }
-
-    this.ctc.set(callback, cb)
-    this.subClient.on('message', cb)
-  }
-
-  public async unsubscribe(event: string, callback: (data: any) => void) {
+  async subscribe(event: string, callback: Listener) {
     const channel = this.channelPrefix + event
-    this.subClient.unsubscribe(channel)
-    const cb = this.ctc.get(callback)
-    if (cb) {
-      this.subClient.off('message', cb)
+    let set = this.listeners.get(channel)
+    if (!set) {
+      set = new Set()
+      this.listeners.set(channel, set)
+      await this.subClient.subscribe(channel)
+    }
+    set.add(callback)
+  }
 
-      this.ctc.delete(callback)
+  async unsubscribe(event: string, callback: Listener) {
+    const channel = this.channelPrefix + event
+    const set = this.listeners.get(channel)
+    if (!set)
+      return
+    set.delete(callback)
+    if (set.size === 0) {
+      this.listeners.delete(channel)
+      await this.subClient.unsubscribe(channel)
+    }
+  }
+
+  async quit() {
+    await Promise.allSettled([
+      this.pubClient.quit(),
+      this.subClient.quit(),
+    ])
+  }
+
+  private dispatch(channel: string, message: string) {
+    const set = this.listeners.get(channel)
+    if (!set)
+      return
+    try {
+      const data = JSON.parse(message)
+      set.forEach(listener => listener(data))
+    }
+    catch (error) {
+      this.logger.error(`处理订阅消息失败：${channel}`, error)
     }
   }
 }

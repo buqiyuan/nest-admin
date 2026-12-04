@@ -1,5 +1,6 @@
+import type { Relation } from 'typeorm'
 import { ApiProperty } from '@nestjs/swagger'
-import { Column, Entity, JoinColumn, ManyToOne, Relation } from 'typeorm'
+import { Column, Entity, JoinColumn, ManyToOne } from 'typeorm'
 
 import { CommonEntity } from '~/common/entity/common.entity'
 import { UserEntity } from '~/modules/user/user.entity'

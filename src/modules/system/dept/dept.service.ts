@@ -1,12 +1,12 @@
 import { Injectable } from '@nestjs/common'
 import { InjectEntityManager, InjectRepository } from '@nestjs/typeorm'
-import { isEmpty } from 'lodash'
 import { EntityManager, Repository, TreeRepository } from 'typeorm'
-
 import { BusinessException } from '~/common/exceptions/biz.exception'
+
 import { ErrorEnum } from '~/constants/error-code.constant'
 import { DeptEntity } from '~/modules/system/dept/dept.entity'
 import { UserEntity } from '~/modules/user/user.entity'
+import { isEmpty } from '~/utils/is.util'
 
 import { deleteEmptyChildren } from '~/utils/list2tree.util'
 
@@ -23,7 +23,9 @@ export class DeptService {
   ) {}
 
   async list(): Promise<DeptEntity[]> {
-    return this.deptRepository.find({ order: { orderNo: 'DESC' } })
+    return this.deptRepository.find({
+      order: { orderNo: 'DESC' },
+    })
   }
 
   async info(id: number): Promise<DeptEntity> {
@@ -86,7 +88,9 @@ export class DeptService {
    * 根据部门查询关联的用户数量
    */
   async countUserByDeptId(id: number): Promise<number> {
-    return this.userRepository.countBy({ dept: { id } })
+    return this.userRepository.countBy({
+      dept: { id },
+    })
   }
 
   /**

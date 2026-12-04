@@ -8,7 +8,9 @@ import { ParamConfigService } from './param-config.service'
 const services = [ParamConfigService]
 
 @Module({
-  imports: [TypeOrmModule.forFeature([ParamConfigEntity])],
+  imports: [
+    TypeOrmModule.forFeature([ParamConfigEntity]),
+  ],
   controllers: [ParamConfigController],
   providers: [...services],
   exports: [TypeOrmModule, ...services],

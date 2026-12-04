@@ -1,27 +1,25 @@
-import { Injectable } from '@nestjs/common'
+import { Injectable, Logger } from '@nestjs/common'
 import { InjectRepository } from '@nestjs/typeorm'
 
 import { Between, LessThan, Like, Repository } from 'typeorm'
 
-import {UAParser} from 'ua-parser-js'
-
 import { paginateRaw } from '~/helper/paginate'
-
 import { getIpAddress } from '~/utils/ip.util'
+import { parseUserAgent } from '~/utils/ua.util'
 
 import { LoginLogQueryDto } from '../dto/log.dto'
 import { LoginLogEntity } from '../entities/login-log.entity'
 import { LoginLogInfo } from '../models/log.model'
 
-async function parseLoginLog(e: any, parser: UAParser): Promise<LoginLogInfo> {
-  const uaResult = parser.setUA(e.login_log_ua).getResult()
+function parseLoginLog(e: any): LoginLogInfo {
+  const { os, browser } = parseUserAgent(e.login_log_ua)
 
   return {
     id: e.login_log_id,
     ip: e.login_log_ip,
     address: e.login_log_address,
-    os: `${`${uaResult.os.name ?? ''} `}${uaResult.os.version}`,
-    browser: `${`${uaResult.browser.name ?? ''} `}${uaResult.browser.version}`,
+    os,
+    browser,
     username: e.user_username,
     time: e.login_log_created_at,
   }
@@ -29,6 +27,8 @@ async function parseLoginLog(e: any, parser: UAParser): Promise<LoginLogInfo> {
 
 @Injectable()
 export class LoginLogService {
+  private readonly logger = new Logger(LoginLogService.name)
+
   constructor(
     @InjectRepository(LoginLogEntity)
     private loginLogRepository: Repository<LoginLogEntity>,
@@ -47,7 +47,8 @@ export class LoginLogService {
       })
     }
     catch (e) {
-      console.error(e)
+      // 登录日志写入失败不影响登录
+      this.logger.error('写入登录日志失败', e)
     }
   }
 
@@ -63,9 +64,15 @@ export class LoginLogService {
       .createQueryBuilder('login_log')
       .innerJoinAndSelect('login_log.user', 'user')
       .where({
-        ...(ip && { ip: Like(`%${ip}%`) }),
-        ...(address && { address: Like(`%${address}%`) }),
-        ...(time && { createdAt: Between(time[0], time[1]) }),
+        ...(ip && {
+          ip: Like(`%${ip}%`),
+        }),
+        ...(address && {
+          address: Like(`%${address}%`),
+        }),
+        ...(time && {
+          createdAt: Between(time[0], time[1]),
+        }),
         ...(username && {
           user: {
             username: Like(`%${username}%`),
@@ -79,13 +86,8 @@ export class LoginLogService {
       pageSize,
     })
 
-    const parser = new UAParser()
-    const loginLogInfos = await Promise.all(
-      items.map(item => parseLoginLog(item, parser)),
-    )
-
     return {
-      items: loginLogInfos,
+      items: items.map(parseLoginLog),
       ...rest,
     }
   }
@@ -95,6 +97,8 @@ export class LoginLogService {
   }
 
   async clearLogBeforeTime(time: Date): Promise<void> {
-    await this.loginLogRepository.delete({ createdAt: LessThan(time) })
+    await this.loginLogRepository.delete({
+      createdAt: LessThan(time),
+    })
   }
 }
