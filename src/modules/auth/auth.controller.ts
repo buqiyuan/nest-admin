@@ -1,4 +1,4 @@
-import { Body, Controller, Headers, Post } from '@nestjs/common'
+import { Body, Controller, Headers, HttpCode, HttpStatus, Post } from '@nestjs/common'
 import { ApiOperation, ApiTags } from '@nestjs/swagger'
 
 import { ApiResult } from '~/common/decorators/api-result.decorator'
@@ -8,7 +8,7 @@ import { UserService } from '../user/user.service'
 
 import { AuthService } from './auth.service'
 import { Public } from './decorators/public.decorator'
-import { LoginDto, RegisterDto } from './dto/auth.dto'
+import { LoginDto, RefreshTokenDto, RegisterDto } from './dto/auth.dto'
 import { LoginToken } from './models/auth.model'
 import { CaptchaService } from './services/captcha.service'
 
@@ -27,13 +27,23 @@ export class AuthController {
   @ApiResult({ type: LoginToken })
   async login(@Body() dto: LoginDto, @Ip()ip: string, @Headers('user-agent')ua: string): Promise<LoginToken> {
     await this.captchaService.checkImgCaptcha(dto.captchaId, dto.verifyCode)
-    const token = await this.authService.login(
+    return this.authService.login(
       dto.username,
       dto.password,
       ip,
       ua,
     )
-    return { token }
+  }
+
+  @Post('refresh')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: '刷新访问令牌',
+    description: '无需登录，也不要求当前 access token 仍然有效。提交 refreshToken，校验签名、入库记录、过期时间、用户状态和密码版本后轮换新的 token 与 refreshToken。旧 refreshToken 立即失效，重复使用会被拒绝。',
+  })
+  @ApiResult({ type: LoginToken })
+  async refresh(@Body() dto: RefreshTokenDto): Promise<LoginToken> {
+    return this.authService.refresh(dto.refreshToken)
   }
 
   @Post('register')

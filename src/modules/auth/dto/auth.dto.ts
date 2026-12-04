@@ -1,6 +1,6 @@
 import { ApiProperty } from '@nestjs/swagger'
 
-import { IsString, Matches, MaxLength, MinLength } from 'class-validator'
+import { IsNotEmpty, IsString, Matches, MaxLength, MinLength } from 'class-validator'
 
 export class LoginDto {
   @ApiProperty({ description: '手机号/邮箱' })
@@ -23,6 +23,17 @@ export class LoginDto {
   @MinLength(4)
   @MaxLength(4)
   verifyCode: string
+}
+
+export class RefreshTokenDto {
+  @ApiProperty({
+    description: '登录接口返回的 refreshToken。访问令牌过期后只提交这一项即可，不需要再带 Authorization',
+  })
+  // 校验按装饰器从下往上执行，所以「不能为空」放在最下面，缺字段时先返回这一句
+  @MaxLength(2000, { message: 'refreshToken 长度不能超过 2000' })
+  @IsString({ message: 'refreshToken 必须是字符串' })
+  @IsNotEmpty({ message: 'refreshToken 不能为空' })
+  refreshToken: string
 }
 
 export class RegisterDto {
