@@ -73,6 +73,7 @@ export class RoleController {
   @Perm(permissions.UPDATE)
   async update(@IdParam() id: number, @Body(UpdaterPipe)dto: RoleUpdateDto): Promise<void> {
     await this.roleService.update(id, dto)
+    // 权限缓存全部重算，但先不广播。下面只通知这个角色下的人，避免无关用户也弹一次菜单刷新。
     await this.menuService.refreshOnlineUserPerms(false)
     this.sseService.noticeClientToUpdateMenusByRoleIds([id])
   }
@@ -85,6 +86,8 @@ export class RoleController {
       throw new BadRequestException('该角色存在关联用户，无法删除')
 
     await this.roleService.delete(id)
+    // 删除前已经确认没有关联用户，按角色通知不会找到人。
+    // false 是避免这次重算再向所有在线端广播一次菜单刷新。
     await this.menuService.refreshOnlineUserPerms(false)
     this.sseService.noticeClientToUpdateMenusByRoleIds([id])
   }

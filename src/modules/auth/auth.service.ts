@@ -95,7 +95,14 @@ export class AuthService {
   }
 
   /**
-   * 清除登录状态信息
+   * 退出当前这枚访问令牌。
+   *
+   * 黑名单先写、库后删。并发请求就算还查得到令牌行，也会被黑名单拦住。
+   * TTL 用 JWT 剩下的寿命；已经过期的令牌验签就会失败，不必再占一个 key。
+   *
+   * 允许多端时只删这一枚访问令牌，刷新令牌由外键跟着删，其它端不动。
+   * 单端登录必须把这个用户的令牌全部清掉。只删当前这一枚的话，
+   * 别的端留下的 refreshToken 还能换一枚新访问令牌，并写回「最新会话」。
    */
   async clearLoginStatus(user: IAuthUser, accessToken: string): Promise<void> {
     const ttl = user.exp

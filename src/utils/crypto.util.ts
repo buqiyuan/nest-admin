@@ -6,6 +6,7 @@ import { createHash, randomBytes, scrypt, ScryptOptions, timingSafeEqual } from 
  */
 const SCRYPT_PARAMS = { N: 2 ** 15, r: 8, p: 3 } as const
 const SCRYPT_KEY_LENGTH = 64
+// Node 默认只给 32 MiB。上面这组参数的内存刚好顶满，再紧一点就会报 memory limit exceeded。
 const SCRYPT_MAXMEM = 64 * 1024 * 1024
 const SCRYPT_PREFIX = 'scrypt'
 
@@ -75,5 +76,6 @@ export async function verifyPassword(password: string, stored: string, legacySal
 function safeEqual(a: string, b: string) {
   const bufA = Buffer.from(a)
   const bufB = Buffer.from(b)
+  // 长度不同时 timingSafeEqual 会直接抛错，所以先比长度。
   return bufA.length === bufB.length && timingSafeEqual(bufA, bufB)
 }

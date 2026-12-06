@@ -81,6 +81,7 @@ export class LoginLogService {
       })
       .orderBy('login_log.created_at', 'DESC')
 
+    // 要同时读 login_log_* 和 user_username。实体结果不会把关联列摊成这种别名，所以走 raw。
     const { items, ...rest } = await paginateRaw<LoginLogEntity>(queryBuilder, {
       page,
       pageSize,

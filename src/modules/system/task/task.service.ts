@@ -237,6 +237,10 @@ export class TaskService implements OnApplicationBootstrap {
       await service[methodName](parsedArgs)
   }
 
+  /**
+   * 任务参数。能解析成 JSON 就按 JSON 传，否则把原文字符串交给方法。
+   * 解析失败不能抛错，不然一段普通文本会让任务直接失败。
+   */
   safeParse(args: string): unknown {
     try {
       return JSON.parse(args)

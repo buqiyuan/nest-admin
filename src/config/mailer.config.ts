@@ -17,6 +17,7 @@ export const MailerConfig = registerAs(mailerRegToken, () => {
   return {
     host: env.SMTP_HOST,
     port: env.SMTP_PORT,
+    // 465 从连接建立就开始 TLS。ignoreTLS 避免再发一轮 STARTTLS。
     ignoreTLS: true,
     secure: true,
     auth: {

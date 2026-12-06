@@ -66,7 +66,7 @@ export class MenuService {
       deleteEmptyChildren(menuList)
       return menuList
     }
-    // 如果生产树形结构为空，则返回原始菜单列表
+    // 挂不上根的数据组不出树时，退回扁平列表，管理页不至于空白
     return menus
   }
 
@@ -131,20 +131,18 @@ export class MenuService {
   }
 
   /**
-   * 查找当前菜单下的子菜单，目录以及菜单
+   * 这个菜单下面要一起删掉的节点 id，包含子目录、菜单和权限。
+   * 权限没有下级；目录和菜单会继续往下收。
    */
-  async findChildMenus(mid: number): Promise<any> {
-    const allMenus: any = []
+  async findChildMenus(mid: number): Promise<number[]> {
+    const ids: number[] = []
     const menus = await this.menuRepository.findBy({ parentId: mid })
     for (const menu of menus) {
-      if (menu.type !== 2) {
-        // 子目录下是菜单或目录，继续往下级查找
-        const c = await this.findChildMenus(menu.id)
-        allMenus.push(c)
-      }
-      allMenus.push(menu.id)
+      if (menu.type !== 2)
+        ids.push(...await this.findChildMenus(menu.id))
+      ids.push(menu.id)
     }
-    return allMenus
+    return ids
   }
 
   /**
@@ -199,7 +197,7 @@ export class MenuService {
         .andWhere('menu.permission IS NOT NULL')
         .getMany()
     }
-    // 一个菜单可配置多个以逗号分隔的权限
+    // 目录（type 0）没有权限标识。菜单和按钮上的 permission 可以是逗号分隔的多个值。
     const permissions = result.flatMap(e => e.permission
       ? e.permission.split(',')
       : [])
@@ -230,7 +228,8 @@ export class MenuService {
   }
 
   /**
-   * 刷新所有在线用户的权限
+   * 重算在线用户的权限缓存。
+   * isNoticeUser 为 false 时只更新 Redis，不广播。角色变更会自己挑人推 SSE。
    */
   async refreshOnlineUserPerms(isNoticeUser = true): Promise<void> {
     const onlineUserKeys = await scanKeys(this.redis, genAuthTokenKey('*'))

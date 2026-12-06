@@ -45,7 +45,8 @@ export class UserService {
   ) {}
 
   /**
-   * 校验密码。历史数据是 md5(password + psalt)，校验通过后就地升级为 scrypt
+   * 校验密码。旧数据是 md5(password + psalt)，通过后就地换成 scrypt，并清空 psalt。
+   * 这只是存储格式升级，口令没变，不能去动 passwordVersion，否则这次登录会把其它端踢下线。
    */
   async verifyPassword(user: UserEntity, password: string): Promise<boolean> {
     const { valid, needsRehash } = await verifyPassword(password, user.password, user.psalt)
@@ -217,8 +218,11 @@ export class UserService {
     }
 
     await this.entityManager.transaction(async (manager) => {
-      if (password)
+      if (password) {
+        // forceUpdatePassword 用的是 userRepository，不在这个事务里。
+        // 密码、版本号和令牌吊销会马上提交，后面的资料更新失败也不会撤回去。
         await this.forceUpdatePassword(id, password)
+      }
 
       await manager.update(UserEntity, id, {
         ...data,
@@ -246,8 +250,8 @@ export class UserService {
           .set(deptId)
       }
 
-      if (status === 0) {
-        // 禁用状态
+      if (status === UserStatus.Disable) {
+        // 禁用后马上清登录态，不等访问令牌自己过期。吊销同样不在这个事务里。
         await this.forbidden(id)
       }
     })
@@ -376,7 +380,8 @@ export class UserService {
   }
 
   /**
-   * 修改密码后递增版本号，并吊销已签发的令牌
+   * 改密之后让旧令牌失效。先把版本号加一，再删库里的令牌。
+   * 顺序不能反：删库失败时，守卫仍会因为 pv 对不上而拒绝旧 JWT。
    */
   async upgradePasswordV(uid: number): Promise<void> {
     await this.redis.incr(genAuthPVKey(uid))
@@ -393,6 +398,10 @@ export class UserService {
     return Number(await this.redis.get(key))
   }
 
+  /**
+   * 只读密码版本，没有 key 时返回 null。
+   * 守卫和刷新必须走这里。如果改用 getPasswordVersion，Redis 丢过版本号时会被初始化成 1，改密前的令牌就复活了。
+   */
   async peekPasswordVersion(uid: number): Promise<string | null> {
     return this.redis.get(genAuthPVKey(uid))
   }

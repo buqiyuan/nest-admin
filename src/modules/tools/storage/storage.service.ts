@@ -71,6 +71,7 @@ export class StorageService {
     if (username)
       queryBuilder.andWhere('user.username = :username', { username })
 
+    // sys_user 是手写 join，不是实体关系。take/skip 的去重子查询对不上，只能用 LIMIT/OFFSET。
     const { items, ...rest } = await paginateRaw<Storage>(queryBuilder, {
       page,
       pageSize,

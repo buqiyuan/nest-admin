@@ -74,6 +74,7 @@ export class MenuController {
   async update(@IdParam() id: number, @Body(UpdaterPipe) dto: MenuUpdateDto): Promise<void> {
     // check
     await this.menuService.check(dto)
+    // 更新时前端用 -1 表示挂到根上。新增接口没有这个约定，库里的根是 null。
     if (dto.parentId === -1 || !dto.parentId)
       dto.parentId = null
 
@@ -91,9 +92,8 @@ export class MenuController {
     if (await this.menuService.checkRoleByMenuId(id))
       throw new BadRequestException('该菜单存在关联角色，无法删除')
 
-    // 如果有子目录，一并删除
-    const childMenus = await this.menuService.findChildMenus(id)
-    await this.menuService.deleteMenuItem([id, childMenus].flat(Infinity) as number[])
+    const childMenuIds = await this.menuService.findChildMenus(id)
+    await this.menuService.deleteMenuItem([id, ...childMenuIds])
     // 刷新在线用户权限
     await this.menuService.refreshOnlineUserPerms()
   }

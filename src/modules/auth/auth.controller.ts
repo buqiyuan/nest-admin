@@ -26,6 +26,7 @@ export class AuthController {
   @ApiOperation({ summary: '登录' })
   @ApiResult({ type: LoginToken })
   async login(@Body() dto: LoginDto, @Ip()ip: string, @Headers('user-agent')ua: string): Promise<LoginToken> {
+    // 验证码先校验，而且是取出即删。密码错了也不能拿同一张图继续试。
     await this.captchaService.checkImgCaptcha(dto.captchaId, dto.verifyCode)
     return this.authService.login(
       dto.username,
