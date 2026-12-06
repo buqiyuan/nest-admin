@@ -8,6 +8,7 @@ import {
   MinLength,
 } from 'class-validator'
 
+import { PASSWORD_FORMAT_MESSAGE, PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH, PASSWORD_PATTERN } from '~/constants/password.constant'
 import { MenuEntity } from '~/modules/system/menu/menu.entity'
 
 export class AccountUpdateDto {
@@ -52,8 +53,9 @@ export class ResetPasswordDto {
 
   @ApiProperty({ description: '密码', example: 'a123456' })
   @IsString()
-  @Matches(/^\S*(?=\S{6})(?=\S*\d)(?=\S*[A-Z])\S*$/i)
-  @MinLength(6)
+  @Matches(PASSWORD_PATTERN, { message: PASSWORD_FORMAT_MESSAGE })
+  @MinLength(PASSWORD_MIN_LENGTH, { message: PASSWORD_FORMAT_MESSAGE })
+  @MaxLength(PASSWORD_MAX_LENGTH, { message: PASSWORD_FORMAT_MESSAGE })
   password: string
 }
 

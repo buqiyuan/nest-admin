@@ -1,6 +1,8 @@
 import { ApiProperty } from '@nestjs/swagger'
 import { IsString, Matches, MaxLength, MinLength } from 'class-validator'
 
+import { PASSWORD_FORMAT_MESSAGE, PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH, PASSWORD_PATTERN } from '~/constants/password.constant'
+
 export class PasswordUpdateDto {
   @ApiProperty({ description: '旧密码' })
   @IsString()
@@ -10,9 +12,9 @@ export class PasswordUpdateDto {
   oldPassword: string
 
   @ApiProperty({ description: '新密码' })
-  @Matches(/^\S*(?=\S{6})(?=\S*\d)(?=\S*[A-Z])\S*$/i, {
-    message: '密码必须包含数字、字母，长度为6-16',
-  })
+  @Matches(PASSWORD_PATTERN, { message: PASSWORD_FORMAT_MESSAGE })
+  @MinLength(PASSWORD_MIN_LENGTH, { message: PASSWORD_FORMAT_MESSAGE })
+  @MaxLength(PASSWORD_MAX_LENGTH, { message: PASSWORD_FORMAT_MESSAGE })
   newPassword: string
 }
 
@@ -23,9 +25,9 @@ export class UserPasswordDto {
   // id: number
 
   @ApiProperty({ description: '更改后的密码' })
-  @Matches(/^\S*(?=\S{6})(?=\S*\d)(?=\S*[A-Z])\S*$/i, {
-    message: '密码格式不正确',
-  })
+  @Matches(PASSWORD_PATTERN, { message: '密码格式不正确' })
+  @MinLength(PASSWORD_MIN_LENGTH, { message: '密码格式不正确' })
+  @MaxLength(PASSWORD_MAX_LENGTH, { message: '密码格式不正确' })
   password: string
 }
 

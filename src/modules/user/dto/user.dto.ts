@@ -15,6 +15,7 @@ import {
   ValidateIf,
 } from 'class-validator'
 import { PagerDto } from '~/common/dto/pager.dto'
+import { PASSWORD_FORMAT_MESSAGE, PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH, PASSWORD_PATTERN } from '~/constants/password.constant'
 
 import { isEmpty } from '~/utils/is.util'
 
@@ -33,9 +34,9 @@ export class UserDto {
 
   @ApiProperty({ description: '登录密码', example: 'a123456' })
   @IsOptional()
-  @Matches(/^\S*(?=\S{6})(?=\S*\d)(?=\S*[A-Z])\S*$/i, {
-    message: '密码必须包含数字、字母，长度为6-16',
-  })
+  @Matches(PASSWORD_PATTERN, { message: PASSWORD_FORMAT_MESSAGE })
+  @MinLength(PASSWORD_MIN_LENGTH, { message: PASSWORD_FORMAT_MESSAGE })
+  @MaxLength(PASSWORD_MAX_LENGTH, { message: PASSWORD_FORMAT_MESSAGE })
   password: string
 
   @ApiProperty({

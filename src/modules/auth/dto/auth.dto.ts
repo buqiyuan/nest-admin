@@ -2,6 +2,8 @@ import { ApiProperty } from '@nestjs/swagger'
 
 import { IsNotEmpty, IsString, Matches, MaxLength, MinLength } from 'class-validator'
 
+import { PASSWORD_FORMAT_MESSAGE, PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH, PASSWORD_PATTERN } from '~/constants/password.constant'
+
 export class LoginDto {
   @ApiProperty({ description: '手机号/邮箱' })
   @IsString()
@@ -10,8 +12,10 @@ export class LoginDto {
 
   @ApiProperty({ description: '密码', example: 'a123456' })
   @IsString()
-  @Matches(/^\S*(?=\S{6})(?=\S*\d)(?=\S*[A-Z])\S*$/i)
-  @MinLength(6)
+  @Matches(PASSWORD_PATTERN, { message: PASSWORD_FORMAT_MESSAGE })
+  @MinLength(PASSWORD_MIN_LENGTH, { message: PASSWORD_FORMAT_MESSAGE })
+  // 放在最下面，超长密码先被长度拦住，不会进入格式校验
+  @MaxLength(PASSWORD_MAX_LENGTH, { message: PASSWORD_FORMAT_MESSAGE })
   password: string
 
   @ApiProperty({ description: '验证码标识' })
@@ -43,9 +47,9 @@ export class RegisterDto {
 
   @ApiProperty({ description: '密码' })
   @IsString()
-  @Matches(/^\S*(?=\S{6})(?=\S*\d)(?=\S*[A-Z])\S*$/i)
-  @MinLength(6)
-  @MaxLength(16)
+  @Matches(PASSWORD_PATTERN, { message: PASSWORD_FORMAT_MESSAGE })
+  @MinLength(PASSWORD_MIN_LENGTH, { message: PASSWORD_FORMAT_MESSAGE })
+  @MaxLength(PASSWORD_MAX_LENGTH, { message: PASSWORD_FORMAT_MESSAGE })
   password: string
 
   @ApiProperty({
