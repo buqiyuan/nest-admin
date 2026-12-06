@@ -24,7 +24,8 @@ export class MailerService {
 
   async log(to: string, code: string, ip: string) {
     const now = dayjs()
-    // 每日计数在当天结束时过期
+    // 日计数的过期时间每次都收到「今天结束」，不是从第一次发送起算 24 小时。
+    // 跨日临界差 0 秒时，EXPIRE 0 会把 key 立刻删掉，所以至少留 1 秒。
     const remainSecondsOfDay = Math.max(now.endOf('day').diff(now, 'second'), 1)
 
     await this.redis
@@ -44,6 +45,8 @@ export class MailerService {
     if (ret !== code)
       throw new BusinessException(ErrorEnum.INVALID_VERIFICATION_CODE)
 
+    // 只在对上之后删除。填错不消耗验证码，过期前还可以再试；对上一次就不能再用。
+    // 图片验证码相反，取出即删，猜错也作废。两边不要合成同一种写法。
     await this.redis.del(`captcha:${to}`)
   }
 

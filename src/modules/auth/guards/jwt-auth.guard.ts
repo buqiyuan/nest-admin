@@ -56,7 +56,9 @@ export class JwtAuthGuard implements CanActivate {
     if (this.whiteList.has(request.path))
       return true
 
-    // 演示环境拒绝所有写操作
+    // 白名单（登录、刷新、图片验证码）在上面已经返回。
+    // 这里只认 IS_DEMO：演示站上除了那几个入口，其它写请求一律拒绝。
+    // DEMO_MODE 不会进这个判断，它只锁内置管理员的账号和密码。
     if (request.method !== 'GET')
       checkIsDemoMode()
 
@@ -110,7 +112,8 @@ export class JwtAuthGuard implements CanActivate {
       this.userService.findUserById(payload.uid),
       this.authService.getPasswordVersionByUid(payload.uid),
     ])
-    // 用户被禁用或删除、登录期间修改过密码，都视为登录失效
+    // 禁用、删除、黑名单、库里没有这枚令牌，或者密码版本对不上（Redis 里还没有版本号也算），都算登录失效。
+    // pv 来自 Redis，是字符串；令牌里是数字。写成 !== payload.pv 的话，"1" 和 1 永远不相等，所有人都会被踢下线。
     if (blacklisted || !issued || !user || pv !== `${payload.pv}`)
       throw new BusinessException(ErrorEnum.INVALID_LOGIN)
 

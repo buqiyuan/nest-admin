@@ -28,6 +28,7 @@ export class DeptEntity extends CompleteEntity {
   @TreeChildren({ cascade: true })
   children: DeptEntity[]
 
+  /** 删掉上级时把 parent 置空，不级联删子部门。删除接口会先拒绝「还有子部门」的请求。 */
   @TreeParent({ onDelete: 'SET NULL' })
   parent?: DeptEntity
 

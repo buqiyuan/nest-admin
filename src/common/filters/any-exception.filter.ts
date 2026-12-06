@@ -32,9 +32,10 @@ export class AllExceptionsFilter implements ExceptionFilter {
     const status = this.getStatus(exception)
     let message = this.getErrorMessage(exception)
 
+    // 业务异常的 HTTP 状态是 200，进不了这个分支。
+    // 真正的 500 在生产环境换成统一文案，SQL 和堆栈只留在日志里。
     if (status === HttpStatus.INTERNAL_SERVER_ERROR && !(exception instanceof BusinessException)) {
       this.logger.error(exception)
-      // 生产环境隐藏内部错误细节（如 SQL 报错），避免泄露表结构
       if (!isDev)
         message = ErrorEnum.SERVER_ERROR.split(':')[1]
     }

@@ -119,8 +119,10 @@ function generateRequestKey(req: NodeRequest) {
   else {
     const ua = headers['user-agent']
     const ip = getIp(req)
-    if (!ua && !ip)
+    if (!ua && !ip) {
+      // 来源都对不上时不生成 key。拦截器会跳过幂等，而不是把这些请求收成同一次。
       return undefined
+    }
     Object.assign(payload, { ua, ip })
   }
 

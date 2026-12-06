@@ -1,3 +1,7 @@
+/**
+ * 业务错误。取值是 `数字码:给用户看的话`，BusinessException 按第一个冒号拆开。
+ * 这类错误的 HTTP 状态是 200，调用方要看响应体里的 code，不要看 HTTP 状态。
+ */
 export enum ErrorEnum {
   DEFAULT = '0:未知错误',
   SERVER_ERROR = '500:服务繁忙，请稍后再试',

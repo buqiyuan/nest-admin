@@ -19,6 +19,7 @@ export class MenuEntity extends CompleteEntity {
   @Column({ nullable: true })
   permission: string
 
+  /** 0 目录，1 菜单，2 权限。和 MenuDto 里的枚举是同一套数，不要对调。 */
   @Column({ type: 'tinyint', default: 0 })
   type: number
 

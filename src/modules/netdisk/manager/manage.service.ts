@@ -6,7 +6,7 @@ import * as qiniu from 'qiniu'
 import { auth, conf, rs } from 'qiniu'
 import { OssConfig } from '~/config'
 
-import { NETDISK_COPY_SUFFIX, NETDISK_DELIMITER, NETDISK_HANDLE_MAX_ITEM, NETDISK_LIMIT } from '~/constants/oss.constant'
+import { NETDISK_COPY_SUFFIX, NETDISK_DELIMITER, NETDISK_HANDLE_MAX_ITEM, NETDISK_LIMIT, QINIU_STATUS_NOT_FOUND, QINIU_STATUS_PARTIAL } from '~/constants/oss.constant'
 import { AccountInfo } from '~/modules/user/user.model'
 
 import { UserService } from '~/modules/user/user.service'
@@ -16,6 +16,11 @@ import { isEmpty } from '~/utils/is.util'
 
 import { SFileInfo, SFileInfoDetail, SFileList } from './manage.class'
 import { FileOpItem } from './manage.dto'
+
+/** 七牛 putTime 从 Unix 纪元起按 100 纳秒计数，除以 10000 才是毫秒。 */
+function fromQiniuPutTime(putTime: string): Date {
+  return new Date(Number.parseInt(putTime) / 10000)
+}
 
 @Injectable()
 export class NetDiskManageService {
@@ -45,12 +50,12 @@ export class NetDiskManageService {
    * @returns iFileListResult
    */
   async getFileList(prefix = '', marker = '', skey = ''): Promise<SFileList> {
-    // 是否需要搜索
     const searching = !isEmpty(skey)
     return new Promise<SFileList>((resolve, reject) => {
       this.bucketManager.listPrefix(
         this.qiniuConfig.bucket,
         {
+          // 搜索要跨目录，prefix 和 delimiter 都得空着，七牛才会按 key 翻页。命中与否在下面本地判断。
           prefix: searching ? '' : prefix,
           limit: NETDISK_LIMIT,
           delimiter: searching ? '' : NETDISK_DELIMITER,
@@ -113,7 +118,7 @@ export class NetDiskManageService {
                       type: 'file',
                       fsize: item.fsize,
                       mimeType: item.mimeType,
-                      putTime: new Date(Number.parseInt(item.putTime) / 10000),
+                      putTime: fromQiniuPutTime(item.putTime),
                       belongTo: pathList.join(NETDISK_DELIMITER),
                     })
                   }
@@ -128,7 +133,7 @@ export class NetDiskManageService {
                       type: 'file',
                       fsize: item.fsize,
                       mimeType: item.mimeType,
-                      putTime: new Date(Number.parseInt(item.putTime) / 10000),
+                      putTime: fromQiniuPutTime(item.putTime),
                     })
                   }
                 }
@@ -169,8 +174,9 @@ export class NetDiskManageService {
               fsize: respBody.fsize,
               hash: respBody.hash,
               md5: respBody.md5,
+              // stat 的 mimeType 后面有时会粘上 /x-qn-meta，真正的类型在第一段
               mimeType: respBody.mimeType.split('/x-qn-meta')[0],
-              putTime: new Date(Number.parseInt(respBody.putTime) / 10000),
+              putTime: fromQiniuPutTime(respBody.putTime),
               type: respBody.type,
               uploader: '',
               mark: respBody?.['x-qn-meta']?.['!mark'] ?? '',
@@ -294,8 +300,7 @@ export class NetDiskManageService {
             // 文件夹存在
             resolve(true)
           }
-          else if (respInfo.statusCode === 612) {
-            // 文件夹不存在
+          else if (respInfo.statusCode === QINIU_STATUS_NOT_FOUND) {
             resolve(false)
           }
           else {
@@ -311,8 +316,9 @@ export class NetDiskManageService {
   }
 
   /**
-   * 创建Upload Token, 默认过期时间一小时
-   * @returns upload token
+   * 上传凭证。没有写 expires，七牛默认 1 小时。
+   * insertOnly：已有同名 key 时拒绝覆盖。
+   * endUser 记在对象上，文件详情用它反查是谁传的。
    */
   createUploadToken(endUser: string): string {
     const policy = new qiniu.rs.PutPolicy({
@@ -592,7 +598,7 @@ export class NetDiskManageService {
           if (respInfo.statusCode === 200) {
             resolve()
           }
-          else if (respInfo.statusCode === 298) {
+          else if (respInfo.statusCode === QINIU_STATUS_PARTIAL) {
             reject(new Error('操作异常，但部分文件夹删除成功'))
           }
           else {
@@ -710,7 +716,7 @@ export class NetDiskManageService {
           if (respInfo.statusCode === 200) {
             resolve()
           }
-          else if (respInfo.statusCode === 298) {
+          else if (respInfo.statusCode === QINIU_STATUS_PARTIAL) {
             reject(new Error('操作异常，但部分文件夹删除成功'))
           }
           else {
@@ -833,7 +839,7 @@ export class NetDiskManageService {
           if (respInfo.statusCode === 200) {
             resolve()
           }
-          else if (respInfo.statusCode === 298) {
+          else if (respInfo.statusCode === QINIU_STATUS_PARTIAL) {
             reject(new Error('操作异常，但部分文件夹删除成功'))
           }
           else {

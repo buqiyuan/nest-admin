@@ -94,7 +94,7 @@ export class DeptService {
   }
 
   /**
-   * 查找当前部门下的子部门数量
+   * 子部门数量。countDescendants 连自己也算进去，所以要减 1。
    */
   async countChildDept(id: number): Promise<number> {
     const item = await this.deptRepository.findOneBy({ id })
@@ -126,6 +126,8 @@ export class DeptService {
       return tree
     }
 
+    // 列表只展开有限层。depth 2 表示根下面再带两级，部门一多时不把整棵树一次塞给前端。
+    // 按名称搜时不限制深度，否则命中节点的下级会丢。
     const deptTree = await this.deptRepository.findTrees({
       depth: 2,
       relations: ['parent'],

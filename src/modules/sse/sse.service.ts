@@ -117,6 +117,7 @@ export class SseService implements OnModuleInit, OnModuleDestroy {
       },
       select: { id: true },
     })
+    // 超管的菜单不按关联表过滤，这个菜单没挂到超管角色上时也要通知到。
     const roleIds = roleMenus.map(n => n.id).concat(ROOT_ROLE_ID)
     await this.noticeClientToUpdateMenusByRoleIds(roleIds)
   }

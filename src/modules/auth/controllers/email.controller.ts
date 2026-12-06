@@ -31,7 +31,7 @@ export class EmailController {
 
     await this.mailerService.checkLimit(email, ip)
     const { code } = await this.mailerService.sendVerificationCode(email)
-
+    // 信发出去之后才落 Redis。SMTP 失败就不会占掉当日额度，也不会留下一个用户根本没收到的验证码。
     await this.mailerService.log(email, code, ip)
   }
 }

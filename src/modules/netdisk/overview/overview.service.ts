@@ -35,6 +35,7 @@ export class NetDiskOverviewService {
    * @see: https://developer.qiniu.com/kodo/3906/statistic-interface
    */
   getStatisticUrl(type: string, queryParams = {}) {
+    // blob_io 的参数名是字面量 $bucket。URLSearchParams 会把 $ 编成 %24，七牛不认，所以最后整段再解一次码。
     const bucketKey = type === 'blob_io'
       ? '$bucket'
       : 'bucket'
