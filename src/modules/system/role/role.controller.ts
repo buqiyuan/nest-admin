@@ -1,5 +1,4 @@
 import {
-  BadRequestException,
   Body,
   Controller,
   Delete,
@@ -13,15 +12,11 @@ import { ApiOperation, ApiTags } from '@nestjs/swagger'
 import { ApiResult } from '~/common/decorators/api-result.decorator'
 import { IdParam } from '~/common/decorators/id-param.decorator'
 import { ApiSecurityAuth } from '~/common/decorators/swagger.decorator'
-import { UpdaterPipe } from '~/common/pipes/updater.pipe'
+import { Pagination } from '~/helper/paginate/pagination'
 import { definePermission, Perm } from '~/modules/auth/decorators/permission.decorator'
-import { SseService } from '~/modules/sse/sse.service'
-import { RoleEntity } from '~/modules/system/role/role.entity'
-
-import { MenuService } from '../menu/menu.service'
 
 import { RoleDto, RoleQueryDto, RoleUpdateDto } from './role.dto'
-import { RoleInfo } from './role.model'
+import { RoleInfo, RoleItem } from './role.model'
 import { RoleService } from './role.service'
 
 export const permissions = definePermission('system:role', {
@@ -36,29 +31,26 @@ export const permissions = definePermission('system:role', {
 @ApiSecurityAuth()
 @Controller('roles')
 export class RoleController {
-  constructor(
-    private roleService: RoleService,
-    private menuService: MenuService,
-    private sseService: SseService,
-  ) {}
+  constructor(private roleService: RoleService) {}
 
   @Get()
   @ApiOperation({ summary: '获取角色列表' })
   @ApiResult({
-    type: [RoleEntity],
+    type: [RoleItem],
     isPage: true,
   })
   @Perm(permissions.LIST)
-  async list(@Query() dto: RoleQueryDto) {
-    return this.roleService.list(dto)
+  async list(@Query() dto: RoleQueryDto): Promise<Pagination<RoleItem>> {
+    return (await this.roleService.list(dto)).map(RoleItem.from)
   }
 
   @Get(':id')
   @ApiOperation({ summary: '获取角色信息' })
   @ApiResult({ type: RoleInfo })
   @Perm(permissions.READ)
-  async info(@IdParam() id: number) {
-    return this.roleService.info(id)
+  async info(@IdParam() id: number): Promise<RoleInfo> {
+    const { role, menuIds } = await this.roleService.info(id)
+    return RoleInfo.fromWithMenus(role, menuIds)
   }
 
   @Post()
@@ -71,24 +63,14 @@ export class RoleController {
   @Put(':id')
   @ApiOperation({ summary: '更新角色' })
   @Perm(permissions.UPDATE)
-  async update(@IdParam() id: number, @Body(UpdaterPipe)dto: RoleUpdateDto): Promise<void> {
+  async update(@IdParam() id: number, @Body() dto: RoleUpdateDto): Promise<void> {
     await this.roleService.update(id, dto)
-    // 权限缓存全部重算，但先不广播。下面只通知这个角色下的人，避免无关用户也弹一次菜单刷新。
-    await this.menuService.refreshOnlineUserPerms(false)
-    this.sseService.noticeClientToUpdateMenusByRoleIds([id])
   }
 
   @Delete(':id')
   @ApiOperation({ summary: '删除角色' })
   @Perm(permissions.DELETE)
   async delete(@IdParam() id: number): Promise<void> {
-    if (await this.roleService.checkUserByRoleId(id))
-      throw new BadRequestException('该角色存在关联用户，无法删除')
-
     await this.roleService.delete(id)
-    // 删除前已经确认没有关联用户，按角色通知不会找到人。
-    // false 是避免这次重算再向所有在线端广播一次菜单刷新。
-    await this.menuService.refreshOnlineUserPerms(false)
-    this.sseService.noticeClientToUpdateMenusByRoleIds([id])
   }
 }

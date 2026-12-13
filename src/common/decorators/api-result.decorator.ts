@@ -76,7 +76,12 @@ export function ApiResult<TModel extends Type<any>>({
     : type
 
   return applyDecorators(
-    ApiExtraModels(model),
+    // 无返回数据（type 为空）的接口不需要注册额外模型
+    ...(model
+      ? [
+          ApiExtraModels(model),
+        ]
+      : []),
     (
       target: object,
       key: string | symbol,

@@ -1,11 +1,10 @@
-import type { NodeRequest } from '@nestjs/platform-node'
-
-import { Body, Controller, Get, Post, Req } from '@nestjs/common'
+import { Body, Controller, Get, Post } from '@nestjs/common'
 import { ApiExtraModels, ApiOperation, ApiTags } from '@nestjs/swagger'
 
 import { ApiResult } from '~/common/decorators/api-result.decorator'
 import { ApiSecurityAuth } from '~/common/decorators/swagger.decorator'
 
+import { AccessToken } from '~/modules/auth/decorators/access-token.decorator'
 import { AuthUser } from '~/modules/auth/decorators/auth-user.decorator'
 
 import { definePermission, Perm } from '~/modules/auth/decorators/permission.decorator'
@@ -29,8 +28,8 @@ export class OnlineController {
     type: [OnlineUserInfo],
   })
   @Perm(permissions.LIST)
-  async list(@Req() req: NodeRequest): Promise<OnlineUserInfo[]> {
-    return this.onlineService.listOnlineUser(req.accessToken)
+  async list(@AccessToken() accessToken: string): Promise<OnlineUserInfo[]> {
+    return this.onlineService.listOnlineUser(accessToken)
   }
 
   @Post('kick')

@@ -8,7 +8,6 @@ import {
   IsString,
   Min,
   MinLength,
-  ValidateNested,
 } from 'class-validator'
 
 export class DeptDto {
@@ -21,7 +20,7 @@ export class DeptDto {
   @Type(() => Number)
   @IsInt()
   @IsOptional()
-  parentId: number
+  parentId?: number
 
   @ApiProperty({ description: '排序编号', required: false })
   @IsInt()
@@ -44,30 +43,6 @@ export class TransferDeptDto {
   @Min(0)
   deptId: number
 }
-
-export class MoveDept {
-  @ApiProperty({ description: '当前部门ID' })
-  @IsInt()
-  @Min(0)
-  id: number
-
-  @ApiProperty({ description: '移动到指定父级部门的ID' })
-  @IsInt()
-  @Min(0)
-  @IsOptional()
-  parentId: number
-}
-
-export class MoveDeptDto {
-  @ApiProperty({
-    description: '部门列表',
-    type: [MoveDept],
-  })
-  @ValidateNested({ each: true })
-  @Type(() => MoveDept)
-  depts: MoveDept[]
-}
-
 export class DeptQueryDto {
   @ApiProperty({ description: '部门名称' })
   @IsString()

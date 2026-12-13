@@ -10,7 +10,6 @@ import {
 } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
 import { NestFactory } from '@nestjs/core'
-import { useContainer } from 'class-validator'
 import { Logger as PinoLogger } from 'nestjs-pino'
 
 import { AppModule } from './app.module'
@@ -38,7 +37,7 @@ async function bootstrap() {
   })
   app.useLogger(app.get(PinoLogger))
 
-  const configService = app.get(ConfigService<ConfigKeyPaths>)
+  const configService = app.get(ConfigService<ConfigKeyPaths, true>)
   const { port, globalPrefix, corsOrigins } = configService.get('app', { infer: true })
 
   app.useBodyParser('json', { limit: '1mb' })
@@ -77,9 +76,6 @@ async function bootstrap() {
     ],
     exposedHeaders: ['x-request-id'],
   })
-
-  // class-validator 的 DTO 类中注入 nest 容器的依赖 (用于自定义验证器)
-  useContainer(app.select(AppModule), { fallbackOnErrors: true })
 
   app.setGlobalPrefix(globalPrefix)
   app.useStaticAssets(path.join(__dirname, '..', 'public'))

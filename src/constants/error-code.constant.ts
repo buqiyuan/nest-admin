@@ -27,6 +27,8 @@ export enum ErrorEnum {
   DEPARTMENT_NOT_FOUND = '1019:部门不存在',
   PARAMETER_CONFIG_KEY_EXISTS = '1022:参数配置键值对已存在',
   DEFAULT_ROLE_NOT_FOUND = '1023:所分配的默认角色不存在',
+  DATA_ALREADY_EXISTS = '1024:数据已存在，请勿重复提交',
+  MENU_HAS_ASSOCIATED_ROLES = '1025:该菜单存在关联角色，请先取消关联',
 
   INVALID_LOGIN = '1101:登录无效，请重新登录',
   NO_PERMISSION = '1102:无权限访问',
@@ -49,4 +51,8 @@ export enum ErrorEnum {
   OSS_FILE_OR_DIR_EXIST = '1401:当前创建的文件或目录已存在',
   OSS_NO_OPERATION_REQUIRED = '1402:无需操作',
   OSS_EXCEE_MAXIMUM_QUANTITY = '1403:已超出支持的最大处理数量',
+  OSS_STATS_UNSUPPORTED = '1404:当前存储驱动不支持用量统计',
+  OSS_FILE_TOO_LARGE = '1405:文件大小超出限制',
+  OSS_FILE_NOT_FOUND = '1406:文件不存在',
+  OSS_ILLEGAL_TARGET = '1407:不能把文件夹复制或移动到它自身的子目录中',
 }

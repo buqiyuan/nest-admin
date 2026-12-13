@@ -8,6 +8,7 @@ import { NetDiskManageController } from './manager/manage.controller'
 import { NetDiskManageService } from './manager/manage.service'
 import { NetDiskOverviewController } from './overview/overview.controller'
 import { NetDiskOverviewService } from './overview/overview.service'
+import { objectStorageProvider } from './storage/storage.provider'
 
 @Module({
   imports: [
@@ -20,6 +21,6 @@ import { NetDiskOverviewService } from './overview/overview.service'
     ]),
   ],
   controllers: [NetDiskManageController, NetDiskOverviewController],
-  providers: [NetDiskManageService, NetDiskOverviewService],
+  providers: [NetDiskManageService, NetDiskOverviewService, objectStorageProvider],
 })
 export class NetdiskModule {}

@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common'
 import { TypeOrmModule } from '@nestjs/typeorm'
 
+import { AccessTokenEntity } from '../auth/entities/access-token.entity'
 import { MenuModule } from '../system/menu/menu.module'
 import { ParamConfigModule } from '../system/param-config/param-config.module'
 
@@ -14,7 +15,7 @@ const providers = [UserService]
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([UserEntity]),
+    TypeOrmModule.forFeature([UserEntity, AccessTokenEntity]),
     RoleModule,
     MenuModule,
     ParamConfigModule,

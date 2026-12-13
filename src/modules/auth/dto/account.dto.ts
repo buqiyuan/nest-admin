@@ -9,7 +9,7 @@ import {
 } from 'class-validator'
 
 import { PASSWORD_FORMAT_MESSAGE, PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH, PASSWORD_PATTERN } from '~/constants/password.constant'
-import { MenuEntity } from '~/modules/system/menu/menu.entity'
+import { MenuItemInfo } from '~/modules/system/menu/menu.model'
 
 export class AccountUpdateDto {
   @ApiProperty({ description: '用户呢称' })
@@ -59,17 +59,20 @@ export class ResetPasswordDto {
   password: string
 }
 
-export class MenuMeta extends PartialType(OmitType(MenuEntity, [
+export class MenuMeta extends PartialType(OmitType(MenuItemInfo, [
   'parentId',
+  'pid',
   'createdAt',
   'updatedAt',
+  'creator',
+  'updater',
   'id',
-  'roles',
   'path',
   'name',
+  'children',
 ] as const)) {
   title: string
 }
-export class AccountMenus extends PickType(MenuEntity, ['id', 'path', 'name', 'component'] as const) {
+export class AccountMenus extends PickType(MenuItemInfo, ['id', 'path', 'name', 'component'] as const) {
   meta: MenuMeta
 }

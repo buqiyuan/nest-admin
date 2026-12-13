@@ -10,7 +10,7 @@ import { Pagination } from '~/helper/paginate/pagination'
 import { definePermission, Perm } from '~/modules/auth/decorators/permission.decorator'
 
 import { StorageDeleteDto, StoragePageDto } from './storage.dto'
-import { StorageInfo } from './storage.modal'
+import { StorageInfo } from './storage.model'
 import { StorageService } from './storage.service'
 
 export const permissions = definePermission('tool:storage', {

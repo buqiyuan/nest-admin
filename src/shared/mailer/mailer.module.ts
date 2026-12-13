@@ -17,7 +17,7 @@ const providers: Provider<any>[] = [
   imports: [
     NestMailerModule.forRootAsync({
       imports: [ConfigModule],
-      useFactory: (configService: ConfigService<ConfigKeyPaths>) => ({
+      useFactory: (configService: ConfigService<ConfigKeyPaths, true>) => ({
         transport: configService.get<IMailerConfig>('mailer'),
         defaults: {
           from: {

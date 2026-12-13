@@ -14,8 +14,10 @@ export enum PaginationTypeEnum {
 }
 
 export interface IPaginationOptions {
-  page: number
-  pageSize: number
+  /** 缺省为第 1 页 */
+  page?: number
+  /** 缺省为每页 10 条 */
+  pageSize?: number
   paginationType?: PaginationTypeEnum
 }
 

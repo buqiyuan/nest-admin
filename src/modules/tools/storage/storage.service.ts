@@ -1,15 +1,28 @@
 import { Injectable } from '@nestjs/common'
 import { InjectRepository } from '@nestjs/typeorm'
-import { Between, In, Like, Repository } from 'typeorm'
-
+import { Between, In, Repository } from 'typeorm'
 import { paginateRaw } from '~/helper/paginate'
+
 import { PaginationTypeEnum } from '~/helper/paginate/interface'
 import { Pagination } from '~/helper/paginate/pagination'
 import { Storage } from '~/modules/tools/storage/storage.entity'
+import { containing } from '~/shared/database/query.util'
 import { deleteFile } from '~/utils'
 
 import { StorageCreateDto, StoragePageDto } from './storage.dto'
-import { StorageInfo } from './storage.modal'
+import { StorageInfo } from './storage.model'
+
+/** getRawMany 的一行：列名是「别名_列名」 */
+interface StorageRow {
+  storage_id: number
+  storage_name: string
+  storage_ext_name: string
+  storage_path: string
+  storage_type: string
+  storage_size: string
+  storage_created_at: string
+  user_username: string
+}
 
 @Injectable()
 export class StorageService {
@@ -54,7 +67,7 @@ export class StorageService {
       .leftJoinAndSelect('sys_user', 'user', 'storage.user_id = user.id')
       .where({
         ...(name && {
-          name: Like(`%${name}%`),
+          name: containing(name),
         }),
         ...(type && { type }),
         ...(extName && { extName }),
@@ -72,31 +85,21 @@ export class StorageService {
       queryBuilder.andWhere('user.username = :username', { username })
 
     // sys_user 是手写 join，不是实体关系。take/skip 的去重子查询对不上，只能用 LIMIT/OFFSET。
-    const { items, ...rest } = await paginateRaw<Storage>(queryBuilder, {
+    const rows = await paginateRaw<StorageRow>(queryBuilder, {
       page,
       pageSize,
       paginationType: PaginationTypeEnum.LIMIT_AND_OFFSET,
     })
-
-    function formatResult(result: Storage[]) {
-      return result.map((e: any) => {
-        return {
-          id: e.storage_id,
-          name: e.storage_name,
-          extName: e.storage_ext_name,
-          path: e.storage_path,
-          type: e.storage_type,
-          size: e.storage_size,
-          createdAt: e.storage_created_at,
-          username: e.user_username,
-        }
-      })
-    }
-
-    return {
-      items: formatResult(items),
-      ...rest,
-    }
+    return rows.map(row => ({
+      id: row.storage_id,
+      name: row.storage_name,
+      extName: row.storage_ext_name,
+      path: row.storage_path,
+      type: row.storage_type,
+      size: row.storage_size,
+      createdAt: row.storage_created_at,
+      username: row.user_username,
+    }))
   }
 
   async count(): Promise<number> {

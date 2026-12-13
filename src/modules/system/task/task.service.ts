@@ -12,7 +12,7 @@ import { ModuleRef, Reflector } from '@nestjs/core'
 import { UnknownElementException } from '@nestjs/core/errors/exceptions/unknown-element.exception'
 import { InjectRepository } from '@nestjs/typeorm'
 import { Queue } from 'bullmq'
-import { Like, Repository } from 'typeorm'
+import { Repository } from 'typeorm'
 
 import { BusinessException } from '~/common/exceptions/biz.exception'
 import { ErrorEnum } from '~/constants/error-code.constant'
@@ -20,6 +20,7 @@ import { paginate } from '~/helper/paginate'
 import { Pagination } from '~/helper/paginate/pagination'
 import { TaskEntity } from '~/modules/system/task/task.entity'
 import { MISSION_DECORATOR_KEY } from '~/modules/tasks/mission.decorator'
+import { assertUnique, containing } from '~/shared/database/query.util'
 
 import { SYS_TASK_QUEUE_NAME, TaskStatus } from './constant'
 import { TaskDto, TaskQueryDto, TaskUpdateDto } from './task.dto'
@@ -86,12 +87,12 @@ export class TaskService implements OnApplicationBootstrap {
       .where({
         ...(name
           ? {
-              name: Like(`%${name}%`),
+              name: containing(name),
             }
           : null),
         ...(service
           ? {
-              service: Like(`%${service}%`),
+              service: containing(service),
             }
           : null),
         ...(type != null
@@ -128,11 +129,13 @@ export class TaskService implements OnApplicationBootstrap {
   }
 
   async create(dto: TaskDto): Promise<void> {
+    await assertUnique(this.taskRepository, { name: dto.name }, '任务名称已存在')
     const result = await this.taskRepository.save(dto)
     await this.applyStatus(await this.info(result.id))
   }
 
   async update(id: number, dto: TaskUpdateDto): Promise<void> {
+    await assertUnique(this.taskRepository, { name: dto.name }, '任务名称已存在', id)
     await this.taskRepository.update(id, dto)
     await this.applyStatus(await this.info(id))
   }

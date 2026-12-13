@@ -1,4 +1,4 @@
-import { ApiProperty } from '@nestjs/swagger'
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger'
 
 export type FileType = 'file' | 'dir'
 
@@ -19,7 +19,7 @@ export class SFileInfo {
   putTime?: Date
 
   @ApiProperty({ description: '文件大小, byte单位' })
-  fsize?: string
+  fsize?: number
 
   @ApiProperty({ description: '文件的mime-type' })
   mimeType?: string
@@ -35,36 +35,53 @@ export class SFileList {
   })
   list: SFileInfo[]
 
-  @ApiProperty({ description: '分页标志，空则代表加载完毕' })
-  marker?: string
+  @ApiProperty({ description: '下一页游标，null 表示已加载完毕', nullable: true, type: String })
+  marker: string | null
 }
 
-export class UploadToken {
-  @ApiProperty({ description: '上传token' })
-  token: string
+/** 浏览器直传凭证，按 driver 选择上传方式 */
+export class UploadTicketInfo {
+  @ApiProperty({
+    description: '存储驱动',
+    enum: ['qiniu', 's3'],
+  })
+  driver: 'qiniu' | 's3'
+
+  @ApiProperty({ description: '对象键（完整路径）' })
+  key: string
+
+  @ApiPropertyOptional({ description: 'qiniu：上传凭证，配合 qiniu-js 使用' })
+  token?: string
+
+  @ApiPropertyOptional({ description: 's3：预签名上传地址' })
+  url?: string
+
+  @ApiPropertyOptional({
+    description: 's3：上传使用的 HTTP 方法',
+    enum: ['PUT'],
+  })
+  method?: 'PUT'
+
+  @ApiPropertyOptional({
+    description: 's3：上传时必须原样携带的请求头',
+    type: 'object',
+    additionalProperties: { type: 'string' },
+  })
+  headers?: Record<string, string>
 }
 
 export class SFileInfoDetail {
-  @ApiProperty({ description: '文件大小，int64类型，单位为字节（Byte）' })
+  @ApiProperty({ description: '文件大小，单位为字节（Byte）' })
   fsize: number
 
-  @ApiProperty({ description: '文件HASH值' })
+  @ApiProperty({ description: '文件内容摘要（七牛 hash / S3 ETag）' })
   hash: string
 
-  @ApiProperty({ description: '文件MIME类型，string类型' })
+  @ApiProperty({ description: '文件MIME类型' })
   mimeType: string
-
-  @ApiProperty({
-    description:
-      '文件存储类型，2 表示归档存储，1 表示低频存储，0表示普通存储。',
-  })
-  type: number
 
   @ApiProperty({ description: '文件上传时间', type: Date })
   putTime: Date
-
-  @ApiProperty({ description: '文件md5值' })
-  md5: string
 
   @ApiProperty({ description: '上传人' })
   uploader: string

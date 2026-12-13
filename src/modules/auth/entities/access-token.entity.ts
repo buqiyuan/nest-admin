@@ -1,5 +1,4 @@
 import {
-  BaseEntity,
   Column,
   CreateDateColumn,
   Entity,
@@ -14,7 +13,7 @@ import { UserEntity } from '~/modules/user/user.entity'
 import { RefreshTokenEntity } from './refresh-token.entity'
 
 @Entity('user_access_tokens')
-export class AccessTokenEntity extends BaseEntity {
+export class AccessTokenEntity {
   @PrimaryGeneratedColumn('uuid')
   id!: string
 
@@ -31,7 +30,7 @@ export class AccessTokenEntity extends BaseEntity {
    * 刷新令牌挂在这一侧，但外键不在这张表。
    * repository.delete（改密、禁用时的批量吊销）不会跑 ORM 级联，
    * 全靠刷新令牌表上的 ON DELETE CASCADE 把对应行删掉。
-   * entity.remove() 则会连这里的 cascade 一起走。两条路都要能删干净。
+   * repository.remove(entity) 则会连这里的 cascade 一起走。两条路都要能删干净。
    */
   @OneToOne(() => RefreshTokenEntity, refreshToken => refreshToken.accessToken, {
     cascade: true,

@@ -1,7 +1,8 @@
 import { Injectable } from '@nestjs/common'
+import { EventEmitter2 } from '@nestjs/event-emitter'
 import { InjectRepository } from '@nestjs/typeorm'
 import Redis from 'ioredis'
-import { In, IsNull, Like, Not, Repository } from 'typeorm'
+import { In, IsNull, Not, Repository } from 'typeorm'
 
 import { InjectRedis } from '~/common/decorators/inject-redis.decorator'
 
@@ -11,6 +12,7 @@ import { ErrorEnum } from '~/constants/error-code.constant'
 import { genAuthPermKey, genAuthTokenKey } from '~/helper/genRedisKey'
 import { SseService } from '~/modules/sse/sse.service'
 import { MenuEntity } from '~/modules/system/menu/menu.entity'
+import { containing } from '~/shared/database/query.util'
 
 import { deleteEmptyChildren, generatorMenu, generatorRouters } from '~/utils'
 import { isEmpty } from '~/utils/is.util'
@@ -19,6 +21,7 @@ import { scanKeys } from '~/utils/redis.util'
 import { RoleService } from '../role/role.service'
 
 import { MenuDto, MenuQueryDto, MenuUpdateDto } from './menu.dto'
+import { MenuChangedEvent, MenuDeletedEvent, MenuEvents } from './menu.events'
 
 @Injectable()
 export class MenuService {
@@ -28,6 +31,7 @@ export class MenuService {
     private menuRepository: Repository<MenuEntity>,
     private roleService: RoleService,
     private sseService: SseService,
+    private eventEmitter: EventEmitter2,
   ) {}
 
   /**
@@ -43,16 +47,16 @@ export class MenuService {
     const menus = await this.menuRepository.find({
       where: {
         ...(name && {
-          name: Like(`%${name}%`),
+          name: containing(name),
         }),
         ...(path && {
-          path: Like(`%${path}%`),
+          path: containing(path),
         }),
         ...(permission && {
-          permission: Like(`%${permission}%`),
+          permission: containing(permission),
         }),
         ...(component && {
-          component: Like(`%${component}%`),
+          component: containing(component),
         }),
         ...(status != null
           ? { status }
@@ -71,13 +75,34 @@ export class MenuService {
   }
 
   async create(menu: MenuDto): Promise<void> {
-    const result = await this.menuRepository.save(menu)
-    this.sseService.noticeClientToUpdateMenusByMenuIds([result.id])
+    await this.check(menu)
+    const result = await this.menuRepository.save({ ...menu, parentId: menu.parentId || null })
+    await this.eventEmitter.emitAsync(MenuEvents.CHANGED, new MenuChangedEvent(result.id, result.type))
   }
 
   async update(id: number, menu: MenuUpdateDto): Promise<void> {
-    await this.menuRepository.update(id, menu)
-    this.sseService.noticeClientToUpdateMenusByMenuIds([id])
+    await this.check(menu)
+    // 更新时前端用 -1 表示挂到根上。新增接口没有这个约定，库里的根是 null。
+    const parentId = menu.parentId === -1
+      ? null
+      : menu.parentId || null
+    await this.menuRepository.update(id, { ...menu, parentId })
+    // 部分更新可能不带 type，权限同步需要按落库后的类型决定刷新范围
+    const { type } = await this.menuRepository.findOneByOrFail({ id })
+    await this.eventEmitter.emitAsync(MenuEvents.CHANGED, new MenuChangedEvent(id, type))
+  }
+
+  /** 删除菜单及其全部下级。还被角色授权着的菜单不允许删。 */
+  async delete(id: number): Promise<void> {
+    if (await this.checkRoleByMenuId(id))
+      throw new BusinessException(ErrorEnum.MENU_HAS_ASSOCIATED_ROLES)
+
+    const menuIds = [
+      id,
+      ...await this.findChildMenus(id),
+    ]
+    await this.menuRepository.delete(menuIds)
+    await this.eventEmitter.emitAsync(MenuEvents.DELETED, new MenuDeletedEvent(menuIds))
   }
 
   /**
@@ -149,18 +174,17 @@ export class MenuService {
    * 获取某个菜单的信息
    * @param mid menu id
    */
-  async getMenuItemInfo(mid: number): Promise<MenuEntity> {
-    const menu = await this.menuRepository.findOneBy({ id: mid })
-    return menu
+  async getMenuItemInfo(mid: number): Promise<MenuEntity | null> {
+    return this.menuRepository.findOneBy({ id: mid })
   }
 
   /**
    * 获取某个菜单以及关联的父菜单的信息
    */
   async getMenuItemAndParentInfo(mid: number) {
-    const menu = await this.menuRepository.findOneBy({ id: mid })
-    let parentMenu: MenuEntity | undefined
-    if (menu && menu.parentId)
+    const menu = await this.menuRepository.findOneByOrFail({ id: mid })
+    let parentMenu: MenuEntity | null = null
+    if (menu.parentId)
       parentMenu = await this.menuRepository.findOneBy({ id: menu.parentId })
 
     return { menu, parentMenu }
@@ -204,13 +228,6 @@ export class MenuService {
     return [
       ...new Set(permissions),
     ]
-  }
-
-  /**
-   * 删除多项菜单
-   */
-  async deleteMenuItem(mids: number[]): Promise<void> {
-    await this.menuRepository.delete(mids)
   }
 
   /**

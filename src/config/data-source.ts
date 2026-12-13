@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs'
 
-import { DataSource } from 'typeorm'
+import { DataSource, DataSourceOptions } from 'typeorm'
 
 import { buildDataSourceOptions } from './database.config'
 
@@ -13,8 +13,12 @@ for (const file of ['.env.local', `.env.${process.env.NODE_ENV ?? 'development'}
     process.loadEnvFile(file)
 }
 
+const options = buildDataSourceOptions()
+
 export default new DataSource({
-  ...buildDataSourceOptions(),
-  // 初始化迁移会执行整份 SQL 脚本（含 SET FOREIGN_KEY_CHECKS 等多条语句）
-  multipleStatements: true,
-})
+  ...options,
+  // MySQL 的初始化迁移会执行整份 SQL 脚本（含 SET FOREIGN_KEY_CHECKS 等多条语句）；pg 驱动本身支持多语句
+  ...(options.type === 'mysql'
+    ? { multipleStatements: true }
+    : {}),
+} as DataSourceOptions)

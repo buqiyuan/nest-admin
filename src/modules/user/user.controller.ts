@@ -4,13 +4,14 @@ import { ApiOperation, ApiParam, ApiTags } from '@nestjs/swagger'
 import { ApiResult } from '~/common/decorators/api-result.decorator'
 import { IdParam } from '~/common/decorators/id-param.decorator'
 import { ApiSecurityAuth } from '~/common/decorators/swagger.decorator'
+import { Pagination } from '~/helper/paginate/pagination'
 import { MenuService } from '~/modules/system/menu/menu.service'
 
 import { definePermission, Perm } from '../auth/decorators/permission.decorator'
 
 import { UserPasswordDto } from './dto/password.dto'
 import { UserDto, UserQueryDto, UserUpdateDto } from './dto/user.dto'
-import { UserEntity } from './user.entity'
+import { UserInfo } from './user.model'
 import { UserService } from './user.service'
 
 export const permissions = definePermission('system:user', {
@@ -36,19 +37,20 @@ export class UserController {
   @Get()
   @ApiOperation({ summary: '获取用户列表' })
   @ApiResult({
-    type: [UserEntity],
+    type: [UserInfo],
     isPage: true,
   })
   @Perm(permissions.LIST)
-  async list(@Query() dto: UserQueryDto) {
-    return this.userService.list(dto)
+  async list(@Query() dto: UserQueryDto): Promise<Pagination<UserInfo>> {
+    return (await this.userService.list(dto)).map(UserInfo.from)
   }
 
   @Get(':id')
   @ApiOperation({ summary: '查询用户' })
+  @ApiResult({ type: UserInfo })
   @Perm(permissions.READ)
-  async read(@IdParam() id: number) {
-    return this.userService.info(id)
+  async read(@IdParam() id: number): Promise<UserInfo> {
+    return UserInfo.from(await this.userService.info(id))
   }
 
   @Post()
@@ -84,7 +86,7 @@ export class UserController {
     await this.userService.multiForbidden(ids)
   }
 
-  @Post(':id/password')
+  @Put(':id/password')
   @ApiOperation({ summary: '更改用户密码' })
   @Perm(permissions.PASSWORD_UPDATE)
   async password(@IdParam() id: number, @Body() dto: UserPasswordDto): Promise<void> {

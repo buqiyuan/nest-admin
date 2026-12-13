@@ -1,11 +1,12 @@
 import { Injectable } from '@nestjs/common'
 import { InjectRepository } from '@nestjs/typeorm'
 
-import { Like, Repository } from 'typeorm'
-
+import { Repository } from 'typeorm'
 import { paginate } from '~/helper/paginate'
+
 import { Pagination } from '~/helper/paginate/pagination'
 import { DictItemEntity } from '~/modules/system/dict-item/dict-item.entity'
+import { containing } from '~/shared/database/query.util'
 
 import { DictItemDto, DictItemQueryDto } from './dict-item.dto'
 
@@ -26,12 +27,12 @@ export class DictItemService {
     value,
     typeId,
   }: DictItemQueryDto): Promise<Pagination<DictItemEntity>> {
-    const queryBuilder = this.dictItemRepository.createQueryBuilder('dict_item').orderBy({ orderNo: 'ASC' }).where({
+    const queryBuilder = this.dictItemRepository.createQueryBuilder('dict_item').orderBy('dict_item.orderNo', 'ASC').where({
       ...(label && {
-        label: Like(`%${label}%`),
+        label: containing(label),
       }),
       ...(value && {
-        value: Like(`%${value}%`),
+        value: containing(value),
       }),
       type: {
         id: typeId,
@@ -85,6 +86,6 @@ export class DictItemService {
    * 查询单个
    */
   async findOne(id: number): Promise<DictItemEntity> {
-    return this.dictItemRepository.findOneBy({ id })
+    return this.dictItemRepository.findOneByOrFail({ id })
   }
 }

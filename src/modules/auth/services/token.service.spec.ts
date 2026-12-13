@@ -69,6 +69,15 @@ function createService() {
     exists: vi.fn().mockResolvedValue(0),
     del: vi.fn().mockResolvedValue(1),
   }
+  const accessTokenRepository = {
+    existsBy: vi.fn(),
+    findOne: vi.fn(),
+    remove: vi.fn(),
+  }
+  const refreshTokenRepository = {
+    findOne: vi.fn().mockResolvedValue(validRecord()),
+    remove: vi.fn(),
+  }
   const service = new TokenService(
     jwtService as any,
     roleService as any,
@@ -81,6 +90,8 @@ function createService() {
       refreshSecret: REFRESH_SECRET,
       refreshExpire: REFRESH_EXPIRE,
     } as any,
+    accessTokenRepository as any,
+    refreshTokenRepository as any,
   )
 
   return {
@@ -91,6 +102,7 @@ function createService() {
     manager,
     dataSource,
     redis,
+    refreshTokenRepository,
   }
 }
 
@@ -110,7 +122,6 @@ function validRecord() {
 describe('tokenService refresh rotation', () => {
   beforeEach(() => {
     vi.restoreAllMocks()
-    vi.spyOn(RefreshTokenEntity, 'findOne').mockResolvedValue(validRecord() as any)
   })
 
   it('rotates a stored refresh token even when the access token is expired', async () => {
@@ -153,11 +164,10 @@ describe('tokenService refresh rotation', () => {
   })
 
   it('rejects a bad signature before touching the database', async () => {
-    const { service, dataSource } = createService()
-    const findOne = vi.spyOn(RefreshTokenEntity, 'findOne')
+    const { service, dataSource, refreshTokenRepository } = createService()
 
     await expect(service.refreshByRefreshToken('not-a-jwt')).rejects.toThrow(BusinessException)
-    expect(findOne).not.toHaveBeenCalled()
+    expect(refreshTokenRepository.findOne).not.toHaveBeenCalled()
     expect(dataSource.transaction).not.toHaveBeenCalled()
   })
 
@@ -170,19 +180,19 @@ describe('tokenService refresh rotation', () => {
   })
 
   it('rejects a signed token that has no stored record', async () => {
-    const { service, dataSource } = createService()
-    vi.spyOn(RefreshTokenEntity, 'findOne').mockResolvedValue(null)
+    const { service, dataSource, refreshTokenRepository } = createService()
+    refreshTokenRepository.findOne.mockResolvedValue(null)
 
     await expect(service.refreshByRefreshToken(REFRESH)).rejects.toSatisfy(invalidCode)
     expect(dataSource.transaction).not.toHaveBeenCalled()
   })
 
   it('rejects a record that is already past its stored expiry', async () => {
-    const { service, dataSource } = createService()
-    vi.spyOn(RefreshTokenEntity, 'findOne').mockResolvedValue({
+    const { service, dataSource, refreshTokenRepository } = createService()
+    refreshTokenRepository.findOne.mockResolvedValue({
       ...validRecord(),
       expired_at: new Date(Date.now() - 1000),
-    } as any)
+    })
 
     await expect(service.refreshByRefreshToken(REFRESH)).rejects.toSatisfy(invalidCode)
     expect(dataSource.transaction).not.toHaveBeenCalled()
@@ -232,9 +242,9 @@ describe('tokenService refresh rotation', () => {
   })
 
   it('rejects a second use after a successful rotation', async () => {
-    const { service } = createService()
-    vi.spyOn(RefreshTokenEntity, 'findOne')
-      .mockResolvedValueOnce(validRecord() as any)
+    const { service, refreshTokenRepository } = createService()
+    refreshTokenRepository.findOne
+      .mockResolvedValueOnce(validRecord())
       .mockResolvedValueOnce(null)
 
     await expect(service.refreshByRefreshToken(REFRESH)).resolves.toMatchObject({

@@ -50,7 +50,7 @@ export class UserEntity extends CommonEntity {
   @Column({ nullable: true })
   remark: string
 
-  @Column({ type: 'tinyint', nullable: true, default: 1 })
+  @Column({ type: 'smallint', nullable: true, default: 1 })
   status: number
 
   @ManyToMany(() => RoleEntity, role => role.users)
@@ -63,7 +63,7 @@ export class UserEntity extends CommonEntity {
 
   @ManyToOne(() => DeptEntity, dept => dept.users)
   @JoinColumn({ name: 'dept_id' })
-  dept: Relation<DeptEntity>
+  dept: Relation<DeptEntity> | null
 
   @OneToMany(() => AccessTokenEntity, accessToken => accessToken.user, {
     cascade: true,

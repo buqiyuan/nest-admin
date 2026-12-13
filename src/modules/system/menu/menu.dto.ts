@@ -10,8 +10,6 @@ import {
   ValidateIf,
 } from 'class-validator'
 
-import { OperatorDto } from '~/common/dto/operator.dto'
-
 /**
  * 与库表 sys_menu.type、种子数据以及前端选项一致，数值不可对调：
  * 0 目录、1 菜单、2 权限。
@@ -25,7 +23,7 @@ enum MenuType {
   PERMISSION = 2,
 }
 
-export class MenuDto extends OperatorDto {
+export class MenuDto {
   @ApiProperty({
     description: `
 菜单类型:
@@ -40,7 +38,7 @@ export class MenuDto extends OperatorDto {
 
   @ApiProperty({ description: '父级菜单' })
   @IsOptional()
-  parentId: number
+  parentId?: number
 
   @ApiProperty({ description: '菜单或权限名称' })
   @IsString()

@@ -1,5 +1,10 @@
 import { ApiProperty } from '@nestjs/swagger'
 
+import { BaseInfo, NamedRef, toBaseInfo, toNamedRef } from '~/common/model/entity.model'
+
+import { CaptchaLogEntity } from '../entities/captcha-log.entity'
+import { TaskLogEntity } from '../entities/task-log.entity'
+
 export class LoginLogInfo {
   @ApiProperty({ description: '日志编号' })
   id: number
@@ -23,25 +28,55 @@ export class LoginLogInfo {
   time: string
 }
 
-export class TaskLogInfo {
-  @ApiProperty({ description: '日志编号' })
-  id: number
+export class TaskLogInfo extends BaseInfo {
+  @ApiProperty({ description: '执行状态：0 失败，1 成功' })
+  status: number
 
-  @ApiProperty({ description: '任务编号' })
-  taskId: number
+  @ApiProperty({ description: '执行信息', nullable: true, type: String })
+  detail: string | null
 
-  @ApiProperty({ description: '任务名称' })
-  name: string
-
-  @ApiProperty({ description: '创建时间' })
-  createdAt: string
-
-  @ApiProperty({ description: '耗时' })
+  @ApiProperty({ description: '耗时（毫秒）' })
   consumeTime: number
 
-  @ApiProperty({ description: '执行信息' })
-  detail: string
+  @ApiProperty({ description: '所属任务；任务被删除后为 null', nullable: true, type: NamedRef })
+  task: NamedRef | null
 
-  @ApiProperty({ description: '任务执行状态' })
-  status: number
+  static from(entity: TaskLogEntity): TaskLogInfo {
+    return {
+      ...toBaseInfo(entity),
+      status: entity.status,
+      detail: entity.detail ?? null,
+      consumeTime: entity.consumeTime,
+      task: entity.task
+        ? toNamedRef(entity.task)
+        : null,
+    }
+  }
+}
+
+export class CaptchaLogInfo extends BaseInfo {
+  @ApiProperty({ description: '用户编号' })
+  userId: number
+
+  @ApiProperty({ description: '账号' })
+  account: string
+
+  @ApiProperty({ description: '验证码' })
+  code: string
+
+  @ApiProperty({
+    description: '验证码提供方',
+    enum: ['sms', 'email'],
+  })
+  provider: 'sms' | 'email'
+
+  static from(entity: CaptchaLogEntity): CaptchaLogInfo {
+    return {
+      ...toBaseInfo(entity),
+      userId: entity.userId,
+      account: entity.account,
+      code: entity.code,
+      provider: entity.provider,
+    }
+  }
 }

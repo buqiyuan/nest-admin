@@ -6,9 +6,9 @@ import { IdParam } from '~/common/decorators/id-param.decorator'
 import { ApiSecurityAuth } from '~/common/decorators/swagger.decorator'
 import { Pagination } from '~/helper/paginate/pagination'
 import { definePermission, Perm } from '~/modules/auth/decorators/permission.decorator'
-import { TaskEntity } from '~/modules/system/task/task.entity'
 
 import { TaskDto, TaskQueryDto, TaskUpdateDto } from './task.dto'
+import { TaskInfo } from './task.model'
 import { TaskService } from './task.service'
 
 export const permissions = definePermission('system:task', {
@@ -32,12 +32,12 @@ export class TaskController {
   @Get()
   @ApiOperation({ summary: '获取任务列表' })
   @ApiResult({
-    type: [TaskEntity],
+    type: [TaskInfo],
     isPage: true,
   })
   @Perm(permissions.LIST)
-  async list(@Query() dto: TaskQueryDto): Promise<Pagination<TaskEntity>> {
-    return this.taskService.list(dto)
+  async list(@Query() dto: TaskQueryDto): Promise<Pagination<TaskInfo>> {
+    return (await this.taskService.list(dto)).map(TaskInfo.from)
   }
 
   @Post()
@@ -63,10 +63,10 @@ export class TaskController {
 
   @Get(':id')
   @ApiOperation({ summary: '查询任务详细信息' })
-  @ApiResult({ type: TaskEntity })
+  @ApiResult({ type: TaskInfo })
   @Perm(permissions.READ)
-  async info(@IdParam() id: number): Promise<TaskEntity> {
-    return this.taskService.info(id)
+  async info(@IdParam() id: number): Promise<TaskInfo> {
+    return TaskInfo.from(await this.taskService.info(id))
   }
 
   @Delete(':id')
@@ -77,7 +77,7 @@ export class TaskController {
     await this.taskService.delete(task)
   }
 
-  @Put(':id/once')
+  @Post(':id/once')
   @ApiOperation({ summary: '手动执行一次任务' })
   @Perm(permissions.ONCE)
   async once(@IdParam() id: number): Promise<void> {
@@ -85,7 +85,7 @@ export class TaskController {
     await this.taskService.once(task)
   }
 
-  @Put(':id/stop')
+  @Post(':id/stop')
   @ApiOperation({ summary: '停止任务' })
   @Perm(permissions.STOP)
   async stop(@IdParam() id: number): Promise<void> {
@@ -93,7 +93,7 @@ export class TaskController {
     await this.taskService.stop(task)
   }
 
-  @Put(':id/start')
+  @Post(':id/start')
   @ApiOperation({ summary: '启动任务' })
   @Perm(permissions.START)
   async start(@IdParam() id: number): Promise<void> {

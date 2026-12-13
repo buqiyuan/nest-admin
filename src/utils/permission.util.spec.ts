@@ -157,6 +157,7 @@ describe('generatorMenu', () => {
         ],
       },
     ])
-    expect(rows[0].children[0].children[0].children).toBeUndefined()
+    expect(rows[0].children?.[0].children?.[0]).toBeDefined()
+    expect(rows[0].children?.[0].children?.[0].children).toBeUndefined()
   })
 })

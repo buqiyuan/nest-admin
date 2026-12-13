@@ -19,11 +19,6 @@ export class PasswordUpdateDto {
 }
 
 export class UserPasswordDto {
-  // @ApiProperty({ description: '管理员/用户ID' })
-  // @IsEntityExist(UserEntity, { message: '用户不存在' })
-  // @IsInt()
-  // id: number
-
   @ApiProperty({ description: '更改后的密码' })
   @Matches(PASSWORD_PATTERN, { message: '密码格式不正确' })
   @MinLength(PASSWORD_MIN_LENGTH, { message: '密码格式不正确' })

@@ -1,7 +1,7 @@
-import { forwardRef, Module } from '@nestjs/common'
+import { Module } from '@nestjs/common'
 import { TypeOrmModule } from '@nestjs/typeorm'
 
-import { MenuModule } from '../menu/menu.module'
+import { MenuEntity } from '../menu/menu.entity'
 
 import { RoleController } from './role.controller'
 import { RoleEntity } from './role.entity'
@@ -11,8 +11,7 @@ const providers = [RoleService]
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([RoleEntity]),
-    forwardRef(() => MenuModule),
+    TypeOrmModule.forFeature([RoleEntity, MenuEntity]),
   ],
   controllers: [RoleController],
   providers: [...providers],

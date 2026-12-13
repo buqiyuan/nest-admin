@@ -17,9 +17,6 @@ import {
 import { CronExpressionParser } from 'cron-parser'
 
 import { PagerDto } from '~/common/dto/pager.dto'
-import { IsUnique } from '~/shared/database/constraints/unique.constraint'
-
-import { TaskEntity } from './task.entity'
 
 // 与 BullMQ 解析 pattern 使用同一个 cron-parser，保证校验通过的表达式一定能被调度
 @ValidatorConstraint({ name: 'isCronExpression', async: false })
@@ -43,7 +40,6 @@ export class IsCronExpression implements ValidatorConstraintInterface {
 
 export class TaskDto {
   @ApiProperty({ description: '任务名称' })
-  @IsUnique({ entity: TaskEntity, message: '任务名称已存在' })
   @IsString()
   @MinLength(2)
   @MaxLength(50)

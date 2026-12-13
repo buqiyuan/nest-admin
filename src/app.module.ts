@@ -5,8 +5,9 @@ import { ConfigModule } from '@nestjs/config'
 
 import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core'
 import { ThrottlerGuard } from '@nestjs/throttler'
-import { ClsModule } from 'nestjs-cls'
+import { ClsModule, ClsService } from 'nestjs-cls'
 
+import { RequestContext } from '~/common/context/request-context'
 import config, { validateEnv } from '~/config'
 import { SharedModule } from '~/shared/shared.module'
 
@@ -41,18 +42,15 @@ import { SocketModule } from './socket/socket.module'
         ...Object.values(config),
       ],
     }),
-    // 启用 CLS 上下文
+    // 请求级上下文。以拦截器方式挂载，此时鉴权守卫已经把 user 写入 request
     ClsModule.forRoot({
       global: true,
-      // https://github.com/Papooch/nestjs-cls/issues/92
       interceptor: {
         mount: true,
-        setup: (cls, context) => {
-          const req = context.switchToHttp().getRequest<NodeRequest>()
-          if (req.params?.id && req.body) {
-            // 供自定义参数验证器(UniqueConstraint)使用
-            cls.set('operateId', Number.parseInt(req.params.id))
-          }
+        setup: (cls: ClsService<RequestContext>, context) => {
+          if (context.getType() !== 'http')
+            return
+          cls.set('userId', context.switchToHttp().getRequest<NodeRequest>().user?.uid)
         },
       },
     }),

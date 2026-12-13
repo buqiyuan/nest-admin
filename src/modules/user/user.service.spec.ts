@@ -4,8 +4,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { BusinessException } from '~/common/exceptions/biz.exception'
 import { md5, verifyPassword } from '~/utils'
 
-import { AccessTokenEntity } from '../auth/entities/access-token.entity'
-
 import { DEMO_ADMIN_ACCOUNT_MESSAGE } from './demo-admin.util'
 import { UserService } from './user.service'
 
@@ -20,12 +18,18 @@ const scryptUpdate = {
 function createService() {
   const userRepository = {
     findOneBy: vi.fn(),
+    findOneByOrFail: vi.fn(),
     findBy: vi.fn(),
     update: vi.fn().mockResolvedValue(undefined),
     delete: vi.fn().mockResolvedValue(undefined),
   }
   const entityManager = {
     transaction: vi.fn().mockResolvedValue(undefined),
+  }
+  // 修改密码会吊销已签发的令牌
+  const accessTokenRepository = {
+    find: vi.fn().mockResolvedValue([]),
+    delete: vi.fn().mockResolvedValue(undefined),
   }
   const redis = {
     get: vi.fn().mockResolvedValue(''),
@@ -37,6 +41,7 @@ function createService() {
     redis as any,
     userRepository as any,
     {} as any,
+    accessTokenRepository as any,
     entityManager as any,
     {} as any,
     {} as any,
@@ -58,8 +63,6 @@ describe('userService demo admin credentials', () => {
       previous.set(key, process.env[key])
       delete process.env[key]
     }
-    // 修改密码会吊销已签发的令牌，单测中没有数据库连接
-    vi.spyOn(AccessTokenEntity, 'find').mockResolvedValue([])
   })
 
   afterEach(() => {
@@ -228,7 +231,7 @@ describe('userService demo admin credentials', () => {
     demo.userRepository.findBy.mockResolvedValue([
       { id: 2, username: 'user' },
     ])
-    demo.userRepository.findOneBy.mockResolvedValue({ id: 1 })
+    demo.userRepository.findOneByOrFail.mockResolvedValue({ id: 1 })
 
     await demo.service.delete([2])
 
@@ -236,7 +239,7 @@ describe('userService demo admin credentials', () => {
 
     delete process.env.DEMO_MODE
     const normal = createService()
-    normal.userRepository.findOneBy.mockResolvedValue({ id: 1 })
+    normal.userRepository.findOneByOrFail.mockResolvedValue({ id: 1 })
 
     await expect(normal.service.delete([1])).rejects.toThrow('不能删除root用户!')
     expect(normal.userRepository.delete).not.toHaveBeenCalled()

@@ -54,13 +54,13 @@ export class Cpu {
 
 export class Disk {
   @ApiProperty({ description: '磁盘空间大小 (bytes)' })
-  size?: number
+  size: number
 
   @ApiProperty({ description: '已使用磁盘空间 (bytes)' })
-  used?: number
+  used: number
 
   @ApiProperty({ description: '可用磁盘空间 (bytes)' })
-  available?: number
+  available: number
 }
 
 export class Memory {

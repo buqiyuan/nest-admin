@@ -4,15 +4,11 @@ import { ApiOperation, ApiTags } from '@nestjs/swagger'
 import { ApiResult } from '~/common/decorators/api-result.decorator'
 import { IdParam } from '~/common/decorators/id-param.decorator'
 import { ApiSecurityAuth } from '~/common/decorators/swagger.decorator'
-import { BusinessException } from '~/common/exceptions/biz.exception'
-import { CreatorPipe } from '~/common/pipes/creator.pipe'
-import { UpdaterPipe } from '~/common/pipes/updater.pipe'
-import { ErrorEnum } from '~/constants/error-code.constant'
 import { AuthUser } from '~/modules/auth/decorators/auth-user.decorator'
 import { definePermission, Perm } from '~/modules/auth/decorators/permission.decorator'
-import { DeptEntity } from '~/modules/system/dept/dept.entity'
 
 import { DeptDto, DeptQueryDto } from './dept.dto'
+import { DeptInfo } from './dept.model'
 import { DeptService } from './dept.service'
 
 export const permissions = definePermission('system:dept', {
@@ -32,31 +28,32 @@ export class DeptController {
   @Get()
   @ApiOperation({ summary: '获取部门列表' })
   @ApiResult({
-    type: [DeptEntity],
+    type: [DeptInfo],
   })
   @Perm(permissions.LIST)
-  async list(@Query() dto: DeptQueryDto, @AuthUser('uid')uid: number): Promise<DeptEntity[]> {
-    return this.deptService.getDeptTree(uid, dto)
+  async list(@Query() dto: DeptQueryDto, @AuthUser('uid')uid: number): Promise<DeptInfo[]> {
+    return (await this.deptService.getDeptTree(uid, dto)).map(dept => DeptInfo.from(dept))
   }
 
   @Post()
   @ApiOperation({ summary: '创建部门' })
   @Perm(permissions.CREATE)
-  async create(@Body(CreatorPipe) dto: DeptDto): Promise<void> {
+  async create(@Body() dto: DeptDto): Promise<void> {
     await this.deptService.create(dto)
   }
 
   @Get(':id')
   @ApiOperation({ summary: '查询部门信息' })
+  @ApiResult({ type: DeptInfo })
   @Perm(permissions.READ)
-  async info(@IdParam() id: number) {
-    return this.deptService.info(id)
+  async info(@IdParam() id: number): Promise<DeptInfo> {
+    return DeptInfo.from(await this.deptService.info(id))
   }
 
   @Put(':id')
   @ApiOperation({ summary: '更新部门' })
   @Perm(permissions.UPDATE)
-  async update(@IdParam() id: number, @Body(UpdaterPipe) updateDeptDto: DeptDto): Promise<void> {
+  async update(@IdParam() id: number, @Body() updateDeptDto: DeptDto): Promise<void> {
     await this.deptService.update(id, updateDeptDto)
   }
 
@@ -64,15 +61,6 @@ export class DeptController {
   @ApiOperation({ summary: '删除部门' })
   @Perm(permissions.DELETE)
   async delete(@IdParam() id: number): Promise<void> {
-    // 查询是否有关联用户或者部门，如果含有则无法删除
-    const count = await this.deptService.countUserByDeptId(id)
-    if (count > 0)
-      throw new BusinessException(ErrorEnum.DEPARTMENT_HAS_ASSOCIATED_USERS)
-
-    const childCount = await this.deptService.countChildDept(id)
-    if (childCount > 0)
-      throw new BusinessException(ErrorEnum.DEPARTMENT_HAS_CHILD_DEPARTMENTS)
-
     await this.deptService.delete(id)
   }
 }

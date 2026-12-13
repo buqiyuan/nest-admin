@@ -9,6 +9,9 @@ services:
     env_file:
       - .env
       - .env.production
+    environment:
+      # 数据库与应用在同一台宿主机（host.docker.internal），允许 mysql2 获取 RSA 公钥；可在 .env.production 中覆盖
+      - DB_ALLOW_PUBLIC_KEY_RETRIEVAL=${DB_ALLOW_PUBLIC_KEY_RETRIEVAL:-true}
     extra_hosts:
       - 'host.docker.internal:host-gateway'
     ports:

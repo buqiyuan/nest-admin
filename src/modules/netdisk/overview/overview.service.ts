@@ -3,23 +3,61 @@ import { BadGatewayException, Inject, Injectable } from '@nestjs/common'
 import dayjs from 'dayjs'
 
 import * as qiniu from 'qiniu'
+import { BusinessException } from '~/common/exceptions/biz.exception'
 import { OssConfig } from '~/config'
+import { ErrorEnum } from '~/constants/error-code.constant'
 import { OSS_API } from '~/constants/oss.constant'
 
-import { CountInfo, FlowInfo, HitInfo, SpaceInfo } from './overview.dto'
+import { CountInfo, FlowInfo, HitInfo, OverviewSpaceInfo, SpaceInfo } from './overview.dto'
+
+/** space / count 接口的返回：times 为 Unix 秒，与 datas 一一对应 */
+interface TimeSeries {
+  times: number[]
+  datas: number[]
+}
+
+/** blob_io 接口按天返回的一个数据点，values 只包含 select 指定的字段 */
+interface BlobIoPoint {
+  time: string
+  values: { flow?: number, hit?: number }
+}
 
 @Injectable()
 export class NetDiskOverviewService {
   private mac: qiniu.auth.digest.Mac
   private readonly FORMAT = 'YYYYMMDDHHmmss'
+  private readonly qiniuConfig: IOssConfig['qiniu']
 
   constructor(
-    @Inject(OssConfig.KEY) private qiniuConfig: IOssConfig,
+    @Inject(OssConfig.KEY) private ossConfig: IOssConfig,
   ) {
+    this.qiniuConfig = ossConfig.qiniu
     this.mac = new qiniu.auth.digest.Mac(
       this.qiniuConfig.accessKey,
       this.qiniuConfig.secretKey,
     )
+  }
+
+  /** 本月用量概览。数据来自七牛的统计接口，S3 协议没有对应能力 */
+  async getMonthlyOverview(): Promise<OverviewSpaceInfo> {
+    if (this.ossConfig.driver !== 'qiniu')
+      throw new BusinessException(ErrorEnum.OSS_STATS_UNSUPPORTED)
+
+    const date = this.getZeroHourAnd1Day(new Date())
+    const [hit, flow, space, count] = await Promise.all([
+      this.getHit(date),
+      this.getFlow(date),
+      this.getSpace(date),
+      this.getCount(date),
+    ])
+    return {
+      fileSize: count.datas[count.datas.length - 1],
+      flowSize: flow.datas[flow.datas.length - 1],
+      hitSize: hit.datas[hit.datas.length - 1],
+      spaceSize: space.datas[space.datas.length - 1],
+      flowTrend: flow,
+      sizeTrend: space,
+    }
   }
 
   /** 获取格式化后的起始和结束时间 */
@@ -51,7 +89,7 @@ export class NetDiskOverviewService {
   }
 
   /** 获取统计数据 */
-  async getStatisticData(url: string): Promise<{ data: any }> {
+  async getStatisticData<T>(url: string): Promise<{ data: T }> {
     const accessToken = qiniu.util.generateAccessTokenV2(
       this.mac,
       url,
@@ -68,7 +106,7 @@ export class NetDiskOverviewService {
     if (!response.ok)
       throw new BadGatewayException(`七牛统计接口请求失败：${response.status}`)
 
-    return { data: await response.json() }
+    return { data: await response.json() as T }
   }
 
   /**
@@ -97,12 +135,10 @@ export class NetDiskOverviewService {
   async getSpace(beginDate: Date, endDate = new Date()): Promise<SpaceInfo> {
     const [begin, end] = this.getStartAndEndDate(beginDate, endDate)
     const url = this.getStatisticUrl('space', { begin, end })
-    const { data } = await this.getStatisticData(url)
+    const { data } = await this.getStatisticData<TimeSeries>(url)
     return {
       datas: data.datas,
-      times: data.times.map((e) => {
-        return dayjs.unix(e).date()
-      }),
+      times: data.times.map(time => dayjs.unix(time).date()),
     }
   }
 
@@ -113,11 +149,9 @@ export class NetDiskOverviewService {
   async getCount(beginDate: Date, endDate = new Date()): Promise<CountInfo> {
     const [begin, end] = this.getStartAndEndDate(beginDate, endDate)
     const url = this.getStatisticUrl('count', { begin, end })
-    const { data } = await this.getStatisticData(url)
+    const { data } = await this.getStatisticData<TimeSeries>(url)
     return {
-      times: data.times.map((e) => {
-        return dayjs.unix(e).date()
-      }),
+      times: data.times.map(time => dayjs.unix(time).date()),
       datas: data.datas,
     }
   }
@@ -136,16 +170,10 @@ export class NetDiskOverviewService {
       $src: 'origin',
       select: 'flow',
     })
-    const { data } = await this.getStatisticData(url)
-    const times = []
-    const datas = []
-    data.forEach((e) => {
-      times.push(dayjs(e.time).date())
-      datas.push(e.values.flow)
-    })
+    const { data } = await this.getStatisticData<BlobIoPoint[]>(url)
     return {
-      times,
-      datas,
+      times: data.map(point => dayjs(point.time).date()),
+      datas: data.map(point => point.values.flow ?? 0),
     }
   }
 
@@ -163,16 +191,10 @@ export class NetDiskOverviewService {
       $src: 'inner',
       select: 'hit',
     })
-    const { data } = await this.getStatisticData(url)
-    const times = []
-    const datas = []
-    data.forEach((e) => {
-      times.push(dayjs(e.time).date())
-      datas.push(e.values.hit)
-    })
+    const { data } = await this.getStatisticData<BlobIoPoint[]>(url)
     return {
-      times,
-      datas,
+      times: data.map(point => dayjs(point.time).date()),
+      datas: data.map(point => point.values.hit ?? 0),
     }
   }
 }

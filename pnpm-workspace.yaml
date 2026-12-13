@@ -9,7 +9,8 @@ minimumReleaseAgeExclude:
   - '@nestjs/testing@12.6.3'
   - '@nestjs/websockets@12.6.3'
   - cron-parser@5.10.7
-  - vite@8.4.0
+  - systeminformation@6.0.2
+  - nodemailer@10.6.7
 
 trustPolicy: no-downgrade
 shellEmulator: true

@@ -11,9 +11,7 @@ import {
   LoginLogQueryDto,
   TaskLogQueryDto,
 } from './dto/log.dto'
-import { CaptchaLogEntity } from './entities/captcha-log.entity'
-import { TaskLogEntity } from './entities/task-log.entity'
-import { LoginLogInfo } from './models/log.model'
+import { CaptchaLogInfo, LoginLogInfo, TaskLogInfo } from './models/log.model'
 import { CaptchaLogService } from './services/captcha-log.service'
 import { LoginLogService } from './services/login-log.service'
 import { TaskLogService } from './services/task-log.service'
@@ -50,24 +48,24 @@ export class LogController {
   @Get('task/list')
   @ApiOperation({ summary: '查询任务日志列表' })
   @ApiResult({
-    type: [TaskLogEntity],
+    type: [TaskLogInfo],
     isPage: true,
   })
   @Perm(permissions.TaskList)
-  async taskList(@Query() dto: TaskLogQueryDto) {
-    return this.taskService.list(dto)
+  async taskList(@Query() dto: TaskLogQueryDto): Promise<Pagination<TaskLogInfo>> {
+    return (await this.taskService.list(dto)).map(TaskLogInfo.from)
   }
 
   @Get('captcha/list')
   @ApiOperation({ summary: '查询验证码日志列表' })
   @ApiResult({
-    type: [CaptchaLogEntity],
+    type: [CaptchaLogInfo],
     isPage: true,
   })
   @Perm(permissions.CaptchaList)
   async captchaList(
     @Query() dto: CaptchaLogQueryDto,
-  ): Promise<Pagination<CaptchaLogEntity>> {
-    return this.captchaLogService.paginate(dto)
+  ): Promise<Pagination<CaptchaLogInfo>> {
+    return (await this.captchaLogService.paginate(dto)).map(CaptchaLogInfo.from)
   }
 }

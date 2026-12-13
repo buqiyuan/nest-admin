@@ -1,11 +1,10 @@
-import type { NodeRequest } from '@nestjs/platform-node'
-
-import { Body, Controller, Get, Post, Put, Req } from '@nestjs/common'
+import { Body, Controller, Get, Post, Put } from '@nestjs/common'
 import { ApiExtraModels, ApiOperation, ApiTags } from '@nestjs/swagger'
 
 import { ApiResult } from '~/common/decorators/api-result.decorator'
 
 import { ApiSecurityAuth } from '~/common/decorators/swagger.decorator'
+import { AccessToken } from '~/modules/auth/decorators/access-token.decorator'
 import { AllowAnon } from '~/modules/auth/decorators/allow-anon.decorator'
 import { AuthUser } from '~/modules/auth/decorators/auth-user.decorator'
 
@@ -34,11 +33,11 @@ export class AccountController {
     return this.userService.getAccountInfo(user.uid)
   }
 
-  @Get('logout')
+  @Post('logout')
   @ApiOperation({ summary: '账户登出' })
   @AllowAnon()
-  async logout(@AuthUser() user: IAuthUser, @Req() req: NodeRequest): Promise<void> {
-    await this.authService.clearLoginStatus(user, req.accessToken)
+  async logout(@AuthUser() user: IAuthUser, @AccessToken() accessToken: string): Promise<void> {
+    await this.authService.clearLoginStatus(user, accessToken)
   }
 
   @Get('menus')
@@ -61,7 +60,7 @@ export class AccountController {
     return this.authService.getPermissions(user.uid)
   }
 
-  @Put('update')
+  @Put('profile')
   @ApiOperation({ summary: '更改账户资料' })
   @AllowAnon()
   async update(
@@ -71,7 +70,7 @@ export class AccountController {
     await this.userService.updateAccountInfo(user.uid, dto)
   }
 
-  @Post('password')
+  @Put('password')
   @ApiOperation({ summary: '更改账户密码' })
   @AllowAnon()
   async password(

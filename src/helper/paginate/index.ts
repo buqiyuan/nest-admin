@@ -25,7 +25,7 @@ function resolveOptions(
   ]
 }
 
-async function paginateRepository<T>(
+async function paginateRepository<T extends ObjectLiteral>(
   repository: Repository<T>,
   options: IPaginationOptions,
   searchOptions?: FindOptionsWhere<T> | FindManyOptions<T>,
@@ -51,7 +51,7 @@ async function paginateRepository<T>(
   })
 }
 
-async function paginateQueryBuilder<T>(
+async function paginateQueryBuilder<T extends ObjectLiteral>(
   queryBuilder: SelectQueryBuilder<T>,
   options: IPaginationOptions,
 ): Promise<Pagination<T>> {
@@ -72,23 +72,24 @@ async function paginateQueryBuilder<T>(
   })
 }
 
-export async function paginateRaw<T>(
-  queryBuilder: SelectQueryBuilder<T>,
+/**
+ * 按原始行分页（getRawMany）。原始行的列名是「别名_列名」，与实体结构无关，所以行类型 Row 需要单独声明。
+ */
+export async function paginateRaw<Row extends ObjectLiteral>(
+  queryBuilder: SelectQueryBuilder<ObjectLiteral>,
   options: IPaginationOptions,
-): Promise<Pagination<T>> {
+): Promise<Pagination<Row>> {
   const [page, limit, paginationType] = resolveOptions(options)
 
-  const promises: [Promise<T[]>, Promise<number> | undefined] = [
+  const [items, total] = await Promise.all([
     (paginationType === PaginationTypeEnum.LIMIT_AND_OFFSET
       ? queryBuilder.limit(limit).offset((page - 1) * limit)
       : queryBuilder.take(limit).skip((page - 1) * limit)
-    ).getRawMany<T>(),
+    ).getRawMany<Row>(),
     queryBuilder.getCount(),
-  ]
+  ])
 
-  const [items, total] = await Promise.all(promises)
-
-  return createPaginationObject<T>({
+  return createPaginationObject<Row>({
     items,
     totalItems: total,
     currentPage: page,
@@ -96,42 +97,12 @@ export async function paginateRaw<T>(
   })
 }
 
-export async function paginateRawAndEntities<T>(
-  queryBuilder: SelectQueryBuilder<T>,
-  options: IPaginationOptions,
-): Promise<[Pagination<T>, Partial<T>[]]> {
-  const [page, limit, paginationType] = resolveOptions(options)
-
-  const promises: [
-    Promise<{ entities: T[], raw: T[] }>,
-    Promise<number> | undefined,
-  ] = [
-    (paginationType === PaginationTypeEnum.LIMIT_AND_OFFSET
-      ? queryBuilder.limit(limit).offset((page - 1) * limit)
-      : queryBuilder.take(limit).skip((page - 1) * limit)
-    ).getRawAndEntities<T>(),
-    queryBuilder.getCount(),
-  ]
-
-  const [itemObject, total] = await Promise.all(promises)
-
-  return [
-    createPaginationObject<T>({
-      items: itemObject.entities,
-      totalItems: total,
-      currentPage: page,
-      limit,
-    }),
-    itemObject.raw,
-  ]
-}
-
 export async function paginate<T extends ObjectLiteral>(
   repository: Repository<T>,
   options: IPaginationOptions,
   searchOptions?: FindOptionsWhere<T> | FindManyOptions<T>,
 ): Promise<Pagination<T>>
-export async function paginate<T>(
+export async function paginate<T extends ObjectLiteral>(
   queryBuilder: SelectQueryBuilder<T>,
   options: IPaginationOptions,
 ): Promise<Pagination<T>>
