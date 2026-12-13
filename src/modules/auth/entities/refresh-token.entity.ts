@@ -1,5 +1,4 @@
 import {
-  BaseEntity,
   Column,
   CreateDateColumn,
   Entity,
@@ -11,7 +10,7 @@ import {
 import { AccessTokenEntity } from './access-token.entity'
 
 @Entity('user_refresh_tokens')
-export class RefreshTokenEntity extends BaseEntity {
+export class RefreshTokenEntity {
   @PrimaryGeneratedColumn('uuid')
   id!: string
 

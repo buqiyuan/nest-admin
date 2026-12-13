@@ -1,5 +1,7 @@
 import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common'
+import { InjectRepository } from '@nestjs/typeorm'
 import Redis from 'ioredis'
+import { Repository } from 'typeorm'
 
 import { InjectRedis } from '~/common/decorators/inject-redis.decorator'
 import { BusinessException } from '~/common/exceptions/biz.exception'
@@ -28,6 +30,8 @@ export class OnlineService implements OnModuleDestroy {
     private authService: AuthService,
     private tokenService: TokenService,
     private sseService: SseService,
+    @InjectRepository(AccessTokenEntity)
+    private accessTokenRepository: Repository<AccessTokenEntity>,
   ) {}
 
   onModuleDestroy() {
@@ -50,7 +54,7 @@ export class OnlineService implements OnModuleDestroy {
   }
 
   async addOnlineUser(value: string, ip: string, ua: string) {
-    const token = await AccessTokenEntity.findOne({
+    const token = await this.accessTokenRepository.findOne({
       where: { value },
       relations: {
         user: { dept: true },
@@ -60,7 +64,8 @@ export class OnlineService implements OnModuleDestroy {
       return
 
     const payload = await this.tokenService.verifyAccessToken(value)
-    const ttl = Math.floor(payload.exp - Date.now() / 1000)
+    // 签发时总会带 exp；缺失时按已过期处理，不记录为在线
+    const ttl = Math.floor((payload.exp ?? 0) - Date.now() / 1000)
     if (ttl <= 0)
       return
 
@@ -81,7 +86,7 @@ export class OnlineService implements OnModuleDestroy {
   }
 
   async removeOnlineUser(value: string) {
-    const token = await AccessTokenEntity.findOne({
+    const token = await this.accessTokenRepository.findOne({
       where: { value },
       select: { id: true },
     })
@@ -103,7 +108,7 @@ export class OnlineService implements OnModuleDestroy {
    * 罗列在线用户列表
    */
   async listOnlineUser(value: string): Promise<OnlineUserInfo[]> {
-    const token = await AccessTokenEntity.findOne({
+    const token = await this.accessTokenRepository.findOne({
       where: { value },
       select: { id: true },
     })
@@ -132,7 +137,7 @@ export class OnlineService implements OnModuleDestroy {
    * 下线指定用户
    */
   async kickUser(tokenId: string, user: IAuthUser): Promise<void> {
-    const token = await AccessTokenEntity.findOne({
+    const token = await this.accessTokenRepository.findOne({
       where: { id: tokenId },
       relations: { user: true },
     })

@@ -1,10 +1,6 @@
 import { Inject, Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common'
 import { Subscriber } from 'rxjs'
-import { In } from 'typeorm'
 
-import { ROOT_ROLE_ID } from '~/constants/system.constant'
-import { RoleEntity } from '~/modules/system/role/role.entity'
-import { UserEntity } from '~/modules/user/user.entity'
 import { RedisSubPub } from '~/shared/redis/redis-subpub'
 import { REDIS_PUBSUB } from '~/shared/redis/redis.constant'
 
@@ -99,42 +95,9 @@ export class SseService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
-   * 通知前端重新获取权限菜单
+   * 通知前端重新获取权限菜单。要通知哪些用户由调用方决定，这里只负责投递。
    */
-  async noticeClientToUpdateMenusByUserIds(uid: number | number[]) {
+  noticeClientToUpdateMenusByUserIds(uid: number | number[]): void {
     this.sendToClients(uid, { type: 'updatePermsAndMenus' })
-  }
-
-  /**
-   * 通过menuIds通知用户更新权限菜单
-   */
-  async noticeClientToUpdateMenusByMenuIds(menuIds: number[]): Promise<void> {
-    const roleMenus = await RoleEntity.find({
-      where: {
-        menus: {
-          id: In(menuIds),
-        },
-      },
-      select: { id: true },
-    })
-    // 超管的菜单不按关联表过滤，这个菜单没挂到超管角色上时也要通知到。
-    const roleIds = roleMenus.map(n => n.id).concat(ROOT_ROLE_ID)
-    await this.noticeClientToUpdateMenusByRoleIds(roleIds)
-  }
-
-  /**
-   * 通过roleIds通知用户更新权限菜单
-   */
-  async noticeClientToUpdateMenusByRoleIds(roleIds: number[]): Promise<void> {
-    const users = await UserEntity.find({
-      where: {
-        roles: {
-          id: In(roleIds),
-        },
-      },
-      select: { id: true },
-    })
-    if (users.length)
-      await this.noticeClientToUpdateMenusByUserIds(users.map(n => n.id))
   }
 }

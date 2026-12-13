@@ -1,0 +1,95 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Lint / Typecheck / Test / Build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # 版本取自 package.json 的 packageManager 字段
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm test
+      - run: pnpm build
+
+  migrations:
+    name: Migrations (${{ matrix.db }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - db: mysql
+            image: mysql:8.4
+            port: 3306
+            username: root
+            health: mysqladmin ping -h 127.0.0.1 -uroot -proot --silent
+          # PostgreSQL 13 起内置 gen_random_uuid()，这里用支持范围内的最低版本兜底
+          - db: postgres
+            image: postgres:13-alpine
+            port: 5432
+            username: postgres
+            health: pg_isready -U postgres
+    services:
+      db:
+        image: ${{ matrix.image }}
+        # 同时给出两种镜像的初始化变量，对方镜像会忽略
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: nest_admin
+          POSTGRES_PASSWORD: root
+          POSTGRES_DB: nest_admin
+        ports:
+          - ${{ matrix.port }}:${{ matrix.port }}
+        options: >-
+          --health-cmd "${{ matrix.health }}"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 30
+    env:
+      DB_TYPE: ${{ matrix.db }}
+      DB_HOST: 127.0.0.1
+      DB_PORT: ${{ matrix.port }}
+      DB_DATABASE: nest_admin
+      DB_USERNAME: ${{ matrix.username }}
+      DB_PASSWORD: root
+      # Runner 与服务容器之间不走 TLS；PostgreSQL 忽略该变量
+      DB_ALLOW_PUBLIC_KEY_RETRIEVAL: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - name: Run all migrations on an empty database
+        run: pnpm migration:run
+      - name: Revert and re-apply the latest migration
+        run: |
+          pnpm migration:revert
+          pnpm migration:run
+      # MySQL 的历史库里保留了 sys_dict_item.order 等旧列（删除会丢数据），只在 PostgreSQL 上要求零偏差
+      - name: Entities match the migrated schema
+        if: matrix.db == 'postgres'
+        run: pnpm migration:generate drift --check

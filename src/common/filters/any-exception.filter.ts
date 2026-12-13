@@ -7,12 +7,13 @@ import {
   HttpStatus,
   Logger,
 } from '@nestjs/common'
-import { QueryFailedError } from 'typeorm'
+import { EntityNotFoundError, QueryFailedError } from 'typeorm'
 
 import { BusinessException } from '~/common/exceptions/biz.exception'
 import { ErrorEnum } from '~/constants/error-code.constant'
 
 import { isDev } from '~/global/env'
+import { isUniqueViolation } from '~/shared/database/query.util'
 
 interface ErrorLike {
   readonly status?: number
@@ -25,6 +26,13 @@ export class AllExceptionsFilter implements ExceptionFilter {
   private readonly logger = new Logger(AllExceptionsFilter.name)
 
   catch(exception: unknown, host: ArgumentsHost) {
+    // 并发写入绕过了 Service 的唯一性预检时，由数据库唯一索引拒绝，这里转换成业务错误而不是 500
+    if (isUniqueViolation(exception))
+      exception = new BusinessException(ErrorEnum.DATA_ALREADY_EXISTS)
+    // Service 用 findOneByOrFail 等 *OrFail 方法表达“必须存在”，统一在这里转换成“资源不存在”
+    else if (exception instanceof EntityNotFoundError)
+      exception = new BusinessException(ErrorEnum.REQUESTED_RESOURCE_NOT_FOUND)
+
     const ctx = host.switchToHttp()
     const request = ctx.getRequest<NodeRequest>()
     const response = ctx.getResponse<NodeResponse>()

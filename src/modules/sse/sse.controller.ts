@@ -7,6 +7,7 @@ import { interval, Observable } from 'rxjs'
 
 import { Ip } from '~/common/decorators/http.decorator'
 import { ApiSecurityAuth } from '~/common/decorators/swagger.decorator'
+import { AccessToken } from '~/modules/auth/decorators/access-token.decorator'
 
 import { OnlineService } from '../system/online/online.service'
 
@@ -31,10 +32,10 @@ export class SseController implements BeforeApplicationShutdown {
   sse(
     @Param('uid', ParseIntPipe) uid: number,
     @Req() req: NodeRequest,
+    @AccessToken() accessToken: string,
     @Ip() ip: string,
     @Headers('user-agent') ua: string,
   ): Observable<MessageEvent> {
-    const { accessToken } = req
     this.onlineService.addOnlineUser(accessToken, ip, ua).catch((error) => {
       this.logger.error('记录在线用户失败', error)
     })

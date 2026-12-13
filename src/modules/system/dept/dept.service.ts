@@ -1,16 +1,15 @@
 import { Injectable } from '@nestjs/common'
-import { InjectEntityManager, InjectRepository } from '@nestjs/typeorm'
-import { EntityManager, Repository, TreeRepository } from 'typeorm'
+import { InjectRepository } from '@nestjs/typeorm'
+import { Repository, TreeRepository } from 'typeorm'
 import { BusinessException } from '~/common/exceptions/biz.exception'
 
 import { ErrorEnum } from '~/constants/error-code.constant'
 import { DeptEntity } from '~/modules/system/dept/dept.entity'
 import { UserEntity } from '~/modules/user/user.entity'
-import { isEmpty } from '~/utils/is.util'
-
+import { containing } from '~/shared/database/query.util'
 import { deleteEmptyChildren } from '~/utils/list2tree.util'
 
-import { DeptDto, DeptQueryDto, MoveDept } from './dept.dto'
+import { DeptDto, DeptQueryDto } from './dept.dto'
 
 @Injectable()
 export class DeptService {
@@ -19,7 +18,6 @@ export class DeptService {
     private userRepository: Repository<UserEntity>,
     @InjectRepository(DeptEntity)
     private deptRepository: TreeRepository<DeptEntity>,
-    @InjectEntityManager() private entityManager: EntityManager,
   ) {}
 
   async list(): Promise<DeptEntity[]> {
@@ -35,53 +33,47 @@ export class DeptService {
       .where({ id })
       .getOne()
 
-    if (isEmpty(dept))
+    if (!dept)
       throw new BusinessException(ErrorEnum.DEPARTMENT_NOT_FOUND)
 
     return dept
   }
 
   async create({ parentId, ...data }: DeptDto): Promise<void> {
-    const parent = await this.deptRepository
-      .createQueryBuilder('dept')
-      .where({ id: parentId })
-      .getOne()
-
     await this.deptRepository.save({
       ...data,
-      parent,
+      parent: await this.findParent(parentId),
     })
   }
 
   async update(id: number, { parentId, ...data }: DeptDto): Promise<void> {
-    const item = await this.deptRepository
-      .createQueryBuilder('dept')
-      .where({ id })
-      .getOne()
-
-    const parent = await this.deptRepository
-      .createQueryBuilder('dept')
-      .where({ id: parentId })
-      .getOne()
+    const item = await this.deptRepository.findOneByOrFail({ id })
 
     await this.deptRepository.save({
       ...item,
       ...data,
-      parent,
+      parent: await this.findParent(parentId),
     })
   }
 
+  /** 未指定上级时作为顶级部门；TypeORM 1 不允许 where 中出现 undefined，所以不能直接拿 parentId 去查 */
+  private async findParent(parentId?: number): Promise<DeptEntity | null> {
+    if (!parentId)
+      return null
+    const parent = await this.deptRepository.findOneBy({ id: parentId })
+    if (!parent)
+      throw new BusinessException(ErrorEnum.DEPARTMENT_NOT_FOUND)
+    return parent
+  }
+
+  /** 还有用户或子部门的部门不允许删除 */
   async delete(id: number): Promise<void> {
-    await this.deptRepository.delete(id)
-  }
+    if (await this.countUserByDeptId(id) > 0)
+      throw new BusinessException(ErrorEnum.DEPARTMENT_HAS_ASSOCIATED_USERS)
+    if (await this.countChildDept(id) > 0)
+      throw new BusinessException(ErrorEnum.DEPARTMENT_HAS_CHILD_DEPARTMENTS)
 
-  /**
-   * 移动排序
-   */
-  async move(depts: MoveDept[]): Promise<void> {
-    await this.entityManager.transaction(async (manager) => {
-      await manager.save(depts)
-    })
+    await this.deptRepository.delete(id)
   }
 
   /**
@@ -97,7 +89,7 @@ export class DeptService {
    * 子部门数量。countDescendants 连自己也算进去，所以要减 1。
    */
   async countChildDept(id: number): Promise<number> {
-    const item = await this.deptRepository.findOneBy({ id })
+    const item = await this.deptRepository.findOneByOrFail({ id })
     return (await this.deptRepository.countDescendants(item)) - 1
   }
 
@@ -111,10 +103,9 @@ export class DeptService {
     const tree: DeptEntity[] = []
 
     if (name) {
-      const deptList = await this.deptRepository
-        .createQueryBuilder('dept')
-        .where('dept.name like :name', { name: `%${name}%` })
-        .getMany()
+      const deptList = await this.deptRepository.findBy({
+        name: containing(name),
+      })
 
       for (const dept of deptList) {
         const deptTree = await this.deptRepository.findDescendantsTree(dept)

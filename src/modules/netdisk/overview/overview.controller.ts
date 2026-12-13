@@ -26,24 +26,13 @@ export class NetDiskOverviewController {
 
   @Get('desc')
   @CacheKey('netdisk_overview_desc')
-  @CacheTTL(3600)
+  // cache-manager 7 的 TTL 单位是毫秒
+  @CacheTTL(60 * 60 * 1000)
   @UseInterceptors(CacheInterceptor)
-  @ApiOperation({ summary: '获取网盘空间数据统计' })
+  @ApiOperation({ summary: '获取网盘空间数据统计（仅七牛驱动支持）' })
   @ApiOkResponse({ type: OverviewSpaceInfo })
   @Perm(permissions.DESC)
   async space(): Promise<OverviewSpaceInfo> {
-    const date = this.overviewService.getZeroHourAnd1Day(new Date())
-    const hit = await this.overviewService.getHit(date)
-    const flow = await this.overviewService.getFlow(date)
-    const space = await this.overviewService.getSpace(date)
-    const count = await this.overviewService.getCount(date)
-    return {
-      fileSize: count.datas[count.datas.length - 1],
-      flowSize: flow.datas[flow.datas.length - 1],
-      hitSize: hit.datas[hit.datas.length - 1],
-      spaceSize: space.datas[space.datas.length - 1],
-      flowTrend: flow,
-      sizeTrend: space,
-    }
+    return this.overviewService.getMonthlyOverview()
   }
 }

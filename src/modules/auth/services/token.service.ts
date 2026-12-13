@@ -2,9 +2,10 @@ import type { EntityManager } from 'typeorm'
 import type { ISecurityConfig } from '~/config'
 import { Inject, Injectable } from '@nestjs/common'
 import { JwtService } from '@nestjs/jwt'
+import { InjectRepository } from '@nestjs/typeorm'
 import dayjs from 'dayjs'
 import Redis from 'ioredis'
-import { DataSource } from 'typeorm'
+import { DataSource, Repository } from 'typeorm'
 
 import { InjectRedis } from '~/common/decorators/inject-redis.decorator'
 import { BusinessException } from '~/common/exceptions/biz.exception'
@@ -48,6 +49,10 @@ export class TokenService {
     private dataSource: DataSource,
     @InjectRedis() private redis: Redis,
     @Inject(SecurityConfig.KEY) private securityConfig: ISecurityConfig,
+    @InjectRepository(AccessTokenEntity)
+    private accessTokenRepository: Repository<AccessTokenEntity>,
+    @InjectRepository(RefreshTokenEntity)
+    private refreshTokenRepository: Repository<RefreshTokenEntity>,
   ) {}
 
   /**
@@ -60,7 +65,7 @@ export class TokenService {
   async refreshByRefreshToken(refreshToken: string): Promise<RotatedTokenPair> {
     await this.verifyRefreshToken(refreshToken)
 
-    const record = await RefreshTokenEntity.findOne({
+    const record = await this.refreshTokenRepository.findOne({
       where: { value: refreshToken },
       relations: {
         accessToken: {
@@ -129,7 +134,7 @@ export class TokenService {
 
     try {
       await this.verifyAccessToken(value)
-      return await AccessTokenEntity.existsBy({ value })
+      return await this.accessTokenRepository.existsBy({ value })
     }
     catch {
       return false
@@ -140,12 +145,12 @@ export class TokenService {
    * 移除 AccessToken，关联的 RefreshToken 由外键级联删除。
    */
   async removeAccessToken(value: string) {
-    const accessToken = await AccessTokenEntity.findOne({
+    const accessToken = await this.accessTokenRepository.findOne({
       where: { value },
     })
     if (accessToken) {
       await this.redis.del(genOnlineUserKey(accessToken.id))
-      await accessToken.remove()
+      await this.accessTokenRepository.remove(accessToken)
     }
   }
 
@@ -153,7 +158,7 @@ export class TokenService {
    * 移除 RefreshToken，并一并删除它绑定的访问令牌。
    */
   async removeRefreshToken(value: string) {
-    const refreshToken = await RefreshTokenEntity.findOne({
+    const refreshToken = await this.refreshTokenRepository.findOne({
       where: { value },
       relations: {
         accessToken: true,
@@ -165,10 +170,10 @@ export class TokenService {
     if (refreshToken.accessToken) {
       await this.redis.del(genOnlineUserKey(refreshToken.accessToken.id))
       // 刷新令牌随访问令牌级联删除
-      await refreshToken.accessToken.remove()
+      await this.accessTokenRepository.remove(refreshToken.accessToken)
     }
     else {
-      await refreshToken.remove()
+      await this.refreshTokenRepository.remove(refreshToken)
     }
   }
 

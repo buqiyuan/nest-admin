@@ -1,15 +1,14 @@
-import { Body, Controller, Delete, Get, Post, Query } from '@nestjs/common'
+import { Body, Controller, Delete, Get, Post, Put, Query } from '@nestjs/common'
 import { ApiOperation, ApiTags } from '@nestjs/swagger'
 
 import { ApiResult } from '~/common/decorators/api-result.decorator'
 import { IdParam } from '~/common/decorators/id-param.decorator'
 import { ApiSecurityAuth } from '~/common/decorators/swagger.decorator'
-import { UpdaterPipe } from '~/common/pipes/updater.pipe'
 import { Pagination } from '~/helper/paginate/pagination'
 import { definePermission, Perm } from '~/modules/auth/decorators/permission.decorator'
-import { DictItemEntity } from '~/modules/system/dict-item/dict-item.entity'
 
 import { DictItemDto, DictItemQueryDto } from './dict-item.dto'
+import { DictItemInfo } from './dict-item.model'
 import { DictItemService } from './dict-item.service'
 
 export const permissions = definePermission('system:dict-item', {
@@ -29,12 +28,12 @@ export class DictItemController {
   @Get()
   @ApiOperation({ summary: '获取字典项列表' })
   @ApiResult({
-    type: [DictItemEntity],
+    type: [DictItemInfo],
     isPage: true,
   })
   @Perm(permissions.LIST)
-  async list(@Query() dto: DictItemQueryDto): Promise<Pagination<DictItemEntity>> {
-    return this.dictItemService.page(dto)
+  async list(@Query() dto: DictItemQueryDto): Promise<Pagination<DictItemInfo>> {
+    return (await this.dictItemService.page(dto)).map(DictItemInfo.from)
   }
 
   @Post()
@@ -46,16 +45,16 @@ export class DictItemController {
 
   @Get(':id')
   @ApiOperation({ summary: '查询字典项信息' })
-  @ApiResult({ type: DictItemEntity })
+  @ApiResult({ type: DictItemInfo })
   @Perm(permissions.READ)
-  async info(@IdParam() id: number): Promise<DictItemEntity> {
-    return this.dictItemService.findOne(id)
+  async info(@IdParam() id: number): Promise<DictItemInfo> {
+    return DictItemInfo.from(await this.dictItemService.findOne(id))
   }
 
-  @Post(':id')
+  @Put(':id')
   @ApiOperation({ summary: '更新字典项' })
   @Perm(permissions.UPDATE)
-  async update(@IdParam() id: number, @Body(UpdaterPipe) dto: DictItemDto): Promise<void> {
+  async update(@IdParam() id: number, @Body() dto: DictItemDto): Promise<void> {
     await this.dictItemService.update(id, dto)
   }
 

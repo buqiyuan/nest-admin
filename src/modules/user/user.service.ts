@@ -1,19 +1,20 @@
 import { BadRequestException, Injectable } from '@nestjs/common'
 import { InjectEntityManager, InjectRepository } from '@nestjs/typeorm'
 import Redis from 'ioredis'
-import { EntityManager, In, Like, Repository } from 'typeorm'
-
+import { EntityManager, In, Repository } from 'typeorm'
 import { InjectRedis } from '~/common/decorators/inject-redis.decorator'
 
 import { BusinessException } from '~/common/exceptions/biz.exception'
+
 import { ErrorEnum } from '~/constants/error-code.constant'
 import { ROOT_ROLE_ID, ROOT_USER_ID, SYS_USER_INITPASSWORD } from '~/constants/system.constant'
 import { genAuthPermKey, genAuthPVKey, genAuthTokenKey, genOnlineUserKey } from '~/helper/genRedisKey'
-
 import { paginate } from '~/helper/paginate'
+
 import { Pagination } from '~/helper/paginate/pagination'
 import { AccountUpdateDto } from '~/modules/auth/dto/account.dto'
 import { RegisterDto } from '~/modules/auth/dto/auth.dto'
+import { containing } from '~/shared/database/query.util'
 import { QQService } from '~/shared/helper/qq.service'
 
 import { hashPassword, verifyPassword } from '~/utils'
@@ -39,6 +40,8 @@ export class UserService {
     private readonly userRepository: Repository<UserEntity>,
     @InjectRepository(RoleEntity)
     private readonly roleRepository: Repository<RoleEntity>,
+    @InjectRepository(AccessTokenEntity)
+    private readonly accessTokenRepository: Repository<AccessTokenEntity>,
     @InjectEntityManager() private entityManager: EntityManager,
     private readonly paramConfigService: ParamConfigService,
     private readonly qqService: QQService,
@@ -55,7 +58,7 @@ export class UserService {
     return valid
   }
 
-  async findUserById(id: number): Promise<UserEntity | undefined> {
+  async findUserById(id: number): Promise<UserEntity | null> {
     return this.userRepository
       .createQueryBuilder('user')
       .where({
@@ -65,7 +68,7 @@ export class UserService {
       .getOne()
   }
 
-  async findUserByUserName(username: string): Promise<UserEntity | undefined> {
+  async findUserByUserName(username: string): Promise<UserEntity | null> {
     return this.userRepository
       .createQueryBuilder('user')
       .where({
@@ -80,16 +83,11 @@ export class UserService {
    * @param uid user id
    */
   async getAccountInfo(uid: number): Promise<AccountInfo> {
-    const user: UserEntity = await this.userRepository
-      .createQueryBuilder('user')
-      .leftJoinAndSelect('user.roles', 'role')
-      .where(`user.id = :uid`, { uid })
-      .getOne()
-
+    const user = await this.userRepository.findOneBy({ id: uid })
     if (!user)
       throw new BusinessException(ErrorEnum.USER_NOT_FOUND)
 
-    return user
+    return AccountInfo.from(user)
   }
 
   /**
@@ -192,9 +190,9 @@ export class UserService {
               id: In(roleIds),
             })
           : [],
-        // TypeORM 1 不再忽略 where 中的 undefined，未选择部门时不能直接查询
+        // TypeORM 1 不再忽略 where 中的 undefined，未选择部门时不能直接查询；部门 id 无效时报错而不是静默建成无部门用户
         dept: deptId
-          ? await manager.findOneBy(DeptEntity, { id: deptId })
+          ? await manager.findOneByOrFail(DeptEntity, { id: deptId })
           : null,
       })
 
@@ -229,12 +227,12 @@ export class UserService {
         status,
       })
 
-      const user = await this.userRepository
-        .createQueryBuilder('user')
+      const user = await manager
+        .createQueryBuilder(UserEntity, 'user')
         .leftJoinAndSelect('user.roles', 'roles')
         .leftJoinAndSelect('user.dept', 'dept')
         .where('user.id = :id', { id })
-        .getOne()
+        .getOneOrFail()
       if (roleIds) {
         await manager
           .createQueryBuilder()
@@ -308,7 +306,7 @@ export class UserService {
    * 查找超管的用户ID
    */
   async findRootUserId(): Promise<number> {
-    const user = await this.userRepository.findOneBy({
+    const user = await this.userRepository.findOneByOrFail({
       roles: { id: ROOT_ROLE_ID },
     })
     return user.id
@@ -334,17 +332,17 @@ export class UserService {
       .where({
         ...(username
           ? {
-              username: Like(`%${username}%`),
+              username: containing(username),
             }
           : null),
         ...(nickname
           ? {
-              nickname: Like(`%${nickname}%`),
+              nickname: containing(nickname),
             }
           : null),
         ...(email
           ? {
-              email: Like(`%${email}%`),
+              email: containing(email),
             }
           : null),
         ...(status != null
@@ -408,7 +406,7 @@ export class UserService {
 
   /** 删除用户已签发的访问令牌（刷新令牌由外键级联删除）及其在线记录 */
   private async revokeTokens(uid: number): Promise<void> {
-    const tokens = await AccessTokenEntity.find({
+    const tokens = await this.accessTokenRepository.find({
       where: {
         user: { id: uid },
       },
@@ -417,7 +415,7 @@ export class UserService {
     if (!tokens.length)
       return
 
-    await AccessTokenEntity.delete(tokens.map(t => t.id))
+    await this.accessTokenRepository.delete(tokens.map(t => t.id))
     await this.redis.del(tokens.map(t => genOnlineUserKey(t.id)))
   }
 

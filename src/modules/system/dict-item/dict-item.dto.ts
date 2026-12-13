@@ -1,11 +1,9 @@
-import { ApiProperty, PartialType } from '@nestjs/swagger'
-import { IsInt, IsOptional, IsString, MinLength } from 'class-validator'
+import { ApiProperty } from '@nestjs/swagger'
+import { IsInt, IsOptional, IsString, Min, MinLength } from 'class-validator'
 
 import { PagerDto } from '~/common/dto/pager.dto'
 
-import { DictItemEntity } from './dict-item.entity'
-
-export class DictItemDto extends PartialType(DictItemEntity) {
+export class DictItemDto {
   @ApiProperty({ description: '字典类型 ID' })
   @IsInt()
   typeId: number
@@ -24,6 +22,12 @@ export class DictItemDto extends PartialType(DictItemEntity) {
   @IsOptional()
   @IsInt()
   status?: number
+
+  @ApiProperty({ description: '排序，越小越靠前', required: false })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  orderNo?: number
 
   @ApiProperty({ description: '备注' })
   @IsOptional()

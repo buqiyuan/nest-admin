@@ -389,7 +389,7 @@ describe.skipIf(!enabled)('auth refresh token against local MySQL and Redis', ()
 
   it('rejects refresh tokens after a password change', async () => {
     const pair = await login('refresh_password')
-    const changed = await api('POST', '/api/account/password', {
+    const changed = await api('PUT', '/api/account/password', {
       oldPassword: password,
       newPassword: 'b123456',
     }, pair.token)

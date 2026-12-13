@@ -32,7 +32,7 @@ function rollingFile(file: string, level: string, maxFiles: number): TransportTa
   imports: [
     PinoLoggerModule.forRootAsync({
       inject: [ConfigService],
-      useFactory: (configService: ConfigService<ConfigKeyPaths>) => {
+      useFactory: (configService: ConfigService<ConfigKeyPaths, true>) => {
         const { level, maxFiles } = configService.get<IAppConfig>('app').logger
 
         const targets: TransportTargetOptions[] = [

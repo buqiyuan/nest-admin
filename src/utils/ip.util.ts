@@ -44,7 +44,7 @@ export function getIp(request: IncomingMessage & { ip?: string }): string | unde
 }
 
 /** 根据 IP 查询归属地（第三方接口，失败时返回固定文案，不影响主流程） */
-export async function getIpAddress(ip: string) {
+export async function getIpAddress(ip: string): Promise<string> {
   if (isLAN(normalizeIp(ip)))
     return '内网IP'
   try {
@@ -54,7 +54,8 @@ export async function getIpAddress(ip: string) {
     // 该接口返回 GBK 编码
     const text = new TextDecoder('gbk').decode(await response.arrayBuffer())
     const data = JSON.parse(text) as { addr: string }
-    return data.addr.trim().split(' ').at(0)
+    // 形如「广东省深圳市 电信」，只取地区部分
+    return data.addr.trim().split(' ')[0]
   }
   catch {
     return '第三方接口请求失败'

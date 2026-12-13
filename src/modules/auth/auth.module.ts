@@ -1,3 +1,4 @@
+import { BullModule } from '@nestjs/bullmq'
 import { Module } from '@nestjs/common'
 
 import { ConfigModule, ConfigService } from '@nestjs/config'
@@ -19,6 +20,7 @@ import { EmailController } from './controllers/email.controller'
 import { AccessTokenEntity } from './entities/access-token.entity'
 import { RefreshTokenEntity } from './entities/refresh-token.entity'
 import { CaptchaService } from './services/captcha.service'
+import { TOKEN_CLEANUP_QUEUE, TokenCleanupProcessor } from './services/token-cleanup.processor'
 import { TokenService } from './services/token.service'
 
 const controllers = [
@@ -32,9 +34,10 @@ const providers = [AuthService, TokenService, CaptchaService]
 @Module({
   imports: [
     TypeOrmModule.forFeature([AccessTokenEntity, RefreshTokenEntity]),
+    BullModule.registerQueue({ name: TOKEN_CLEANUP_QUEUE }),
     JwtModule.registerAsync({
       imports: [ConfigModule],
-      useFactory: (configService: ConfigService<ConfigKeyPaths>) => {
+      useFactory: (configService: ConfigService<ConfigKeyPaths, true>) => {
         const { jwtSecret, jwtExpire } = configService.get<ISecurityConfig>('security')
 
         return {
@@ -54,7 +57,7 @@ const providers = [AuthService, TokenService, CaptchaService]
     LogModule,
   ],
   controllers: [...controllers],
-  providers,
+  providers: [...providers, TokenCleanupProcessor],
   exports: [TypeOrmModule, JwtModule, ...providers],
 })
 export class AuthModule {}

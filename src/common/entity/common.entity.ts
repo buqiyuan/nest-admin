@@ -1,7 +1,6 @@
 import { ApiHideProperty, ApiProperty } from '@nestjs/swagger'
 import { Exclude } from 'class-transformer'
 import {
-  BaseEntity,
   Column,
   CreateDateColumn,
   PrimaryGeneratedColumn,
@@ -19,7 +18,7 @@ import {
 //   },
 // }
 
-export abstract class CommonEntity extends BaseEntity {
+export abstract class CommonEntity {
   @PrimaryGeneratedColumn()
   id: number
 

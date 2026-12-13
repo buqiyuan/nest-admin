@@ -9,27 +9,22 @@ export class ServeService {
    * 获取服务器信息
    */
   async getServeStat(): Promise<ServeStatInfo> {
-    const [versions, osinfo, cpuinfo, currentLoadinfo, meminfo] = (
-      await Promise.allSettled([
-        si.versions('node, npm'),
-        si.osInfo(),
-        si.cpu(),
-        si.currentLoad(),
-        si.mem(),
-      ])
-    ).map((p: any) => p.value)
+    const [versions, osinfo, cpuinfo, currentLoadinfo, meminfo] = await Promise.all([
+      si.versions('node, npm'),
+      si.osInfo(),
+      si.cpu(),
+      si.currentLoad(),
+      si.mem(),
+    ])
 
     // 计算总空间
     const diskListInfo = await si.fsSize()
-    const diskinfo = new Disk()
-    diskinfo.size = 0
-    diskinfo.available = 0
-    diskinfo.used = 0
-    diskListInfo.forEach((d) => {
+    const diskinfo: Disk = { size: 0, available: 0, used: 0 }
+    for (const d of diskListInfo) {
       diskinfo.size += d.size
       diskinfo.available += d.available
       diskinfo.used += d.used
-    })
+    }
 
     return {
       runtime: {

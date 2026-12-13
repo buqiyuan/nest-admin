@@ -44,7 +44,8 @@ RUN chmod +x ./wait-for-it.sh && mkdir -p logs public/upload
 EXPOSE $APP_PORT
 
 # 先等待数据库就绪并执行迁移，再以单进程启动；水平扩展交给容器编排（多副本），而不是在容器里跑 pm2 cluster
-ENTRYPOINT ["sh", "-c", "./wait-for-it.sh ${DB_HOST:-mysql}:${DB_PORT:-3306} -- node ./node_modules/typeorm/cli.js -d ./dist/config/data-source.js migration:run && exec node --enable-source-maps dist/main.js"]
+# 未设置 DB_PORT 时按 DB_TYPE 取默认端口（mysql 3306 / postgres 5432），与 src/config/database.config.ts 一致
+ENTRYPOINT ["sh", "-c", "DEFAULT_DB_PORT=$([ \"$DB_TYPE\" = postgres ] && echo 5432 || echo 3306); ./wait-for-it.sh ${DB_HOST:-mysql}:${DB_PORT:-$DEFAULT_DB_PORT} -- node ./node_modules/typeorm/cli.js -d ./dist/config/data-source.js migration:run && exec node --enable-source-maps dist/main.js"]
 
 # 启动前复制 .env.production.example 为 .env.production，并设置至少 32 位的随机
 # JWT_SECRET 与 REFRESH_TOKEN_SECRET。密钥缺失、过短或仍是已知占位值时，应用会拒绝启动。

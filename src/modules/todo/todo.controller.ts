@@ -21,6 +21,7 @@ import { ResourceGuard } from '~/modules/auth/guards/resource.guard'
 import { TodoEntity } from '~/modules/todo/todo.entity'
 
 import { TodoDto, TodoQueryDto, TodoUpdateDto } from './todo.dto'
+import { TodoInfo } from './todo.model'
 import { TodoService } from './todo.service'
 
 export const permissions = definePermission('todo', {
@@ -40,19 +41,19 @@ export class TodoController {
   @Get()
   @ApiOperation({ summary: '获取Todo列表' })
   @ApiResult({
-    type: [TodoEntity],
+    type: [TodoInfo],
   })
   @Perm(permissions.LIST)
-  async list(@Query() dto: TodoQueryDto): Promise<Pagination<TodoEntity>> {
-    return this.todoService.list(dto)
+  async list(@Query() dto: TodoQueryDto): Promise<Pagination<TodoInfo>> {
+    return (await this.todoService.list(dto)).map(TodoInfo.from)
   }
 
   @Get(':id')
   @ApiOperation({ summary: '获取Todo详情' })
-  @ApiResult({ type: TodoEntity })
+  @ApiResult({ type: TodoInfo })
   @Perm(permissions.READ)
-  async info(@IdParam() id: number): Promise<TodoEntity> {
-    return this.todoService.detail(id)
+  async info(@IdParam() id: number): Promise<TodoInfo> {
+    return TodoInfo.from(await this.todoService.detail(id))
   }
 
   @Post()

@@ -70,6 +70,9 @@ services:
     env_file:
       - .env
       - .env.production
+    environment:
+      # 与 mysql 同处 nest_admin_net 内网，允许 mysql2 获取 RSA 公钥（MySQL 8 默认认证首次连接需要）；可在 .env.production 中覆盖
+      - DB_ALLOW_PUBLIC_KEY_RETRIEVAL=${DB_ALLOW_PUBLIC_KEY_RETRIEVAL:-true}
     extra_hosts:
       - 'host.docker.internal:host-gateway'
     ports:

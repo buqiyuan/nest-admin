@@ -2,6 +2,7 @@ import { BullModule } from '@nestjs/bullmq'
 import { CacheModule } from '@nestjs/cache-manager'
 import { Global, Module } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
+import { EventEmitterModule } from '@nestjs/event-emitter'
 import { ThrottlerModule } from '@nestjs/throttler'
 import Redis from 'ioredis'
 
@@ -22,6 +23,8 @@ import { RedisModule } from './redis/redis.module'
   imports: [
     LoggerModule,
     RedisModule,
+    // 进程内领域事件：模块之间通过事件解耦副作用（如菜单、角色变更后刷新权限缓存），不再互相注入
+    EventEmitterModule.forRoot(),
     // 接口缓存（CacheInterceptor）写入 Redis，多实例共享；适配器由 @nestjs/cache-manager 包装成 Keyv
     CacheModule.registerAsync({
       isGlobal: true,
@@ -45,7 +48,7 @@ import { RedisModule } from './redis/redis.module'
     // BullMQ 的 worker 需要阻塞命令，必须使用独立连接，因此传配置而不是复用 REDIS_CLIENT
     BullModule.forRootAsync({
       inject: [ConfigService],
-      useFactory: (configService: ConfigService<ConfigKeyPaths>) => ({
+      useFactory: (configService: ConfigService<ConfigKeyPaths, true>) => ({
         connection: {
           ...configService.get<IRedisConfig>('redis'),
           maxRetriesPerRequest: null,

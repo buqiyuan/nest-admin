@@ -2,10 +2,12 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger'
 import { Type } from 'class-transformer'
 import {
   ArrayMaxSize,
+  IsInt,
   IsNotEmpty,
   IsOptional,
   IsString,
   Matches,
+  Min,
   Validate,
   ValidateIf,
   ValidateNested,
@@ -168,4 +170,25 @@ export class FileOpDto {
   @ApiProperty({ description: '操作后的目录' })
   @IsString()
   toPath: string
+}
+
+export class UploadTicketDto {
+  @ApiProperty({ description: '上传到的目录，根目录为空字符串，其余以 / 结尾' })
+  @IsString()
+  path: string
+
+  @ApiProperty({ description: '文件名称' })
+  @IsString()
+  @Validate(IsLegalNameExpression)
+  name: string
+
+  @ApiProperty({ description: '文件大小（字节）' })
+  @IsInt()
+  @Min(0)
+  size: number
+
+  @ApiProperty({ description: '文件 MIME 类型，未知时传 application/octet-stream' })
+  @IsString()
+  @IsNotEmpty()
+  mimeType: string
 }

@@ -12,7 +12,7 @@ const providers: Provider[] = [
   {
     provide: REDIS_CLIENT,
     inject: [ConfigService],
-    useFactory: (configService: ConfigService<ConfigKeyPaths>) => {
+    useFactory: (configService: ConfigService<ConfigKeyPaths, true>) => {
       const logger = new Logger('Redis')
       const client = new Redis(configService.get<IRedisConfig>('redis'))
       client.once('ready', () => logger.log('Redis connected'))
@@ -23,7 +23,7 @@ const providers: Provider[] = [
   {
     provide: REDIS_PUBSUB,
     inject: [ConfigService],
-    useFactory: (configService: ConfigService<ConfigKeyPaths>) => new RedisSubPub(configService.get<IRedisConfig>('redis')),
+    useFactory: (configService: ConfigService<ConfigKeyPaths, true>) => new RedisSubPub(configService.get<IRedisConfig>('redis')),
   },
 ]
 

@@ -30,7 +30,7 @@ export class DeptEntity extends CompleteEntity {
 
   /** 删掉上级时把 parent 置空，不级联删子部门。删除接口会先拒绝「还有子部门」的请求。 */
   @TreeParent({ onDelete: 'SET NULL' })
-  parent?: DeptEntity
+  parent?: DeptEntity | null
 
   @ApiHideProperty()
   @OneToMany(() => UserEntity, user => user.dept)

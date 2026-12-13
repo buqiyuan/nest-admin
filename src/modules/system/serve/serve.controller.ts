@@ -16,12 +16,13 @@ import { ServeService } from './serve.service'
 @ApiExtraModels(ServeStatInfo)
 @Controller('serve')
 @UseInterceptors(CacheInterceptor)
-@CacheKey('serve_stat')
-@CacheTTL(10000)
 export class ServeController {
   constructor(private serveService: ServeService) {}
 
   @Get('stat')
+  // CacheInterceptor 只读取方法上的 @CacheKey，写在类上会被忽略、退化为按 URL 缓存
+  @CacheKey('serve_stat')
+  @CacheTTL(10000)
   @ApiOperation({ summary: '获取服务器运行信息' })
   @ApiResult({ type: ServeStatInfo })
   @AllowAnon()
